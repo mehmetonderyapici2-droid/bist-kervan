@@ -1,0 +1,3793 @@
+<!DOCTYPE html>
+<html lang="tr" class="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BIST Kervan — Portföy, Emir Planı &amp; Arşiv</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script>
+tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      fontFamily: { sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'] },
+      colors: { slatebg: '#0b0f17', cardbg: '#131a26', borderline: '#1f293a' }
+    }
+  }
+};
+</script>
+<style>
+body { background-color: #0b0f17; color: #e2e8f0; font-family: 'Inter', system-ui, sans-serif; }
+input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+input[type=number] { -moz-appearance: textfield; }
+.tabular-nums { font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body class="min-h-screen pb-24 md:pb-12 antialiased selection:bg-amber-500/30 selection:text-amber-200">
+
+<!-- Üst Sabit Başlık -->
+<header class="sticky top-0 z-30 bg-slatebg/95 backdrop-blur border-b border-borderline">
+  <div class="max-w-7xl mx-auto px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2.5">
+    <div class="flex items-center gap-2.5">
+      <div class="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-amber-400 font-bold shrink-0">
+        <i class="fa-solid fa-route"></i>
+      </div>
+      <div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">BIST Kervan</h1>
+          <button type="button" id="syncBadge" onclick="openSyncDiagnosticModal()" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700 hover:brightness-110 transition cursor-pointer" title="Senkronizasyon detayını gör">Hazır</button>
+          <div id="fxBadgesWrap" class="hidden items-center gap-1.5"></div>
+        </div>
+        <p class="text-[11px] text-slate-400 hidden sm:block">3 Portföy • Alım/Satış Emir Planı • 2027 Düzenli Alım &amp; Z-Raporu</p>
+      </div>
+    </div>
+
+    <!-- Ortada Aktif Portföy Seçici Açılır Menü -->
+    <div id="pfHeaderBar" class="order-3 w-full md:order-none md:w-auto md:flex-1 flex items-center justify-center gap-2 flex-wrap"></div>
+
+    <!-- Sağ Araç Çubuğu -->
+    <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+      <button id="kervanCheckBtn" type="button" onclick="kervanDataCheck()" class="px-2.5 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition" title="Veri kontrolü ve arşiv kurtarma">
+        <i class="fa-solid fa-stethoscope"></i>
+      </button>
+      <button type="button" onclick="syncCloud('pull')" class="px-2.5 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 transition flex items-center gap-1.5" title="Sheets'ten Canlı Fiyat ve Kur Çek">
+        <i class="fa-solid fa-cloud-arrow-down"></i>
+        <span>Fiyat / Çek</span>
+      </button>
+      <button type="button" onclick="openManualPricesModal()" class="px-2.5 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 transition flex items-center gap-1.5" title="Hızlı Fiyat Güncelle">
+        <i class="fa-solid fa-bolt"></i>
+        <span class="hidden sm:inline">Hızlı Fiyat</span>
+      </button>
+      <button type="button" onclick="syncCloud('push')" class="px-2.5 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 transition flex items-center gap-1.5" title="Verileri Buluta Gönder">
+        <i class="fa-solid fa-cloud-arrow-up"></i>
+        <span class="hidden sm:inline">Buluta Kaydet</span>
+      </button>
+      <button type="button" onclick="openSettingsModal()" class="px-2.5 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition" title="Ayarlar &amp; Sheets URL">
+        <i class="fa-solid fa-sliders"></i>
+      </button>
+    </div>
+  </div>
+
+  <!-- Masaüstü 3 Sekme -->
+  <div class="hidden md:block max-w-7xl mx-auto px-6">
+    <nav class="flex gap-6 border-t border-borderline/60 text-sm">
+      <button type="button" onclick="setTab('portfolio')" id="tab-desk-portfolio" class="py-2.5 border-b-2 font-medium transition flex items-center gap-2"></button>
+      <button type="button" onclick="setTab('cash')" id="tab-desk-cash" class="py-2.5 border-b-2 font-medium transition flex items-center gap-2"></button>
+      <button type="button" onclick="setTab('charts')" id="tab-desk-charts" class="py-2.5 border-b-2 font-medium transition flex items-center gap-2"></button>
+    </nav>
+  </div>
+</header>
+
+<main class="max-w-7xl mx-auto px-3 sm:px-6 pt-4 space-y-5">
+
+  <!-- Portföy Mod Durum Şeridi & Toplu Dağıtım -->
+  <section class="bg-cardbg border border-borderline rounded-2xl p-3 sm:p-3.5 space-y-2.5 shadow-lg shadow-black/20">
+    <div id="modeStatusStrip"></div>
+  </section>
+
+  <!-- 4 Özet KPI Kartı (Seçili Portföye Göre Dinamik) -->
+  <section class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+    <div class="bg-cardbg border border-borderline rounded-2xl p-3.5">
+      <div id="kpiLabelVal" class="text-xs text-slate-400">Hisse Portföy Değeri</div>
+      <div id="kpiPortfolioVal" class="text-lg sm:text-xl font-bold text-white tabular-nums mt-1">0,00 ₺</div>
+      <div id="kpiPortfolioCost" class="text-[11px] text-slate-400 tabular-nums mt-0.5">Maliyet: 0,00 ₺</div>
+    </div>
+    <div class="bg-cardbg border border-borderline rounded-2xl p-3.5">
+      <div class="text-xs text-slate-400">Açık Kâr / Zarar</div>
+      <div id="kpiUnrealized" class="text-lg sm:text-xl font-bold tabular-nums mt-1">0,00 ₺</div>
+      <div id="kpiUnrealizedPct" class="text-[11px] font-medium tabular-nums mt-0.5">0,00%</div>
+    </div>
+    <div class="bg-cardbg border border-borderline rounded-2xl p-3.5">
+      <div class="text-xs text-slate-400">Gerçekleşen K/Z + Temettü</div>
+      <div id="kpiRealized" class="text-lg sm:text-xl font-bold tabular-nums mt-1">0,00 ₺</div>
+      <div id="kpiRealizedSub" class="text-[11px] text-slate-400 tabular-nums mt-0.5">Satış: 0,00 ₺ • Temettü: 0,00 ₺</div>
+    </div>
+    <div class="bg-cardbg border border-borderline rounded-2xl p-3.5">
+      <div class="text-xs text-slate-400">Toplam Varlık (Hisse + Nakit + Ek)</div>
+      <div id="kpiTotalWealth" class="text-lg sm:text-xl font-bold text-amber-300 tabular-nums mt-1">0,00 ₺</div>
+      <div id="kpiCashSub" class="text-[11px] text-slate-400 tabular-nums mt-0.5">Nakit: 0,00 ₺ • Ek: 0,00 ₺</div>
+    </div>
+  </section>
+
+  <!-- SEKME 1: PORTFÖY & DETAY -->
+  <section id="view-portfolio" class="space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+      <div class="flex items-center gap-2 flex-wrap">
+        <h2 id="activePortfolioHeading" class="text-sm sm:text-base font-semibold text-white">Portföy Listesi</h2>
+        <span id="posCountBadge" class="text-xs px-2 py-0.5 rounded-lg bg-slate-800 text-slate-300">0 Hisse</span>
+        <span class="text-xs text-slate-400 hidden sm:inline">• Başlıklara tıklayarak sıralayabilir, satıra tıklayarak detayı açabilirsin</span>
+      </div>
+      <button type="button" onclick="openAddPositionModal()" class="px-3.5 py-2 sm:py-1.5 rounded-xl text-xs sm:text-sm font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950 transition flex items-center gap-1.5 shadow-sm">
+        <i class="fa-solid fa-plus"></i>
+        <span>Hisse Ekle (Alım)</span>
+      </button>
+    </div>
+
+    <!-- Üst Bölüm: Sıralanabilir Portföy Tablosu -->
+    <div class="bg-cardbg border border-borderline rounded-2xl overflow-hidden shadow-lg shadow-black/20">
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse text-xs sm:text-sm">
+          <thead>
+            <tr id="portfolioTableHeadRow" class="bg-slate-900/90 border-b border-borderline text-[11px] uppercase tracking-wider text-slate-400 select-none"></tr>
+          </thead>
+          <tbody id="portfolioTableBody" class="divide-y divide-borderline/70"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Ayırıcı -->
+    <div class="flex items-center gap-3 pt-1">
+      <div class="h-px flex-1 bg-borderline"></div>
+      <span id="detailDividerLabel" class="text-[11px] font-semibold uppercase tracking-wider text-amber-400/90 flex items-center gap-1.5">
+        <i class="fa-solid fa-arrow-down-up-across-line"></i>
+        <span>SEÇİLİ HİSSE DETAY &amp; EMİR PLANI</span>
+      </span>
+      <div class="h-px flex-1 bg-borderline"></div>
+    </div>
+
+    <!-- Alt Bölüm: Seçili Hisse Detay Paneli -->
+    <div id="selectedDetailPanel" class="bg-cardbg border border-borderline rounded-2xl p-4 sm:p-5 shadow-lg shadow-black/20"></div>
+  </section>
+
+  <!-- SEKME 2: KASA & GEÇMİŞ -->
+  <section id="view-cash" class="hidden space-y-4">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div class="lg:col-span-5 bg-cardbg border border-borderline rounded-2xl p-4 sm:p-5 space-y-3.5">
+        <div class="flex items-center justify-between gap-2">
+          <h3 id="cashSectionTitle" class="text-sm font-semibold text-white">Nakit Kasa &amp; Ek Varlıklar</h3>
+          <button type="button" onclick="openAddAssetModal()" class="px-2.5 py-1.5 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 transition">
+            <i class="fa-solid fa-plus mr-1"></i>Varlık Ekle
+          </button>
+        </div>
+
+        <div class="flex items-center justify-between bg-slate-900/80 border border-borderline rounded-xl p-3.5">
+          <div>
+            <div class="text-xs text-slate-400">Serbest Nakit Kasa</div>
+            <div id="cashBoxAmount" class="text-lg font-bold text-white tabular-nums mt-0.5">0,00 ₺</div>
+          </div>
+          <button type="button" onclick="openCashEditModal()" class="px-3 py-1.5 rounded-xl text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition flex items-center gap-1.5">
+            <i class="fa-solid fa-pen text-[10px]"></i>
+            <span>Düzenle</span>
+          </button>
+        </div>
+
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-slate-400">Ek Varlıklar (Altın / Fon / Döviz)</span>
+            <span id="extraAssetsTotalBadge" class="text-[11px] font-semibold text-amber-300 tabular-nums">0,00 ₺</span>
+          </div>
+          <div id="extraAssetsList" class="space-y-2"></div>
+        </div>
+      </div>
+
+      <div class="lg:col-span-7 bg-cardbg border border-borderline rounded-2xl p-4 sm:p-5 space-y-3.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 id="cashHistoryTitle" class="text-sm sm:text-base font-semibold text-white">Temettü &amp; Gerçekleşen İşlemler</h3>
+            <p class="text-[11px] text-slate-400">Alım, satış ve temettü kayıtlarını buradan inceleyebilir, düzenleyebilir veya silebilirsin.</p>
+          </div>
+          <button type="button" onclick="openAddDividendModal()" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 transition flex items-center gap-1.5">
+            <i class="fa-solid fa-coins"></i>
+            <span>+ Temettü İşle</span>
+          </button>
+        </div>
+        <div id="cashHistoryFilterBar" class="flex flex-wrap items-center gap-1.5"></div>
+        <div id="cashHistoryList" class="space-y-2 max-h-[500px] overflow-y-auto pr-1"></div>
+      </div>
+    </div>
+
+    <!-- Para Giriş / Çıkış Kartı -->
+    <div id="cashFlowCard" class="bg-cardbg border border-borderline rounded-2xl p-4 sm:p-5 space-y-3.5"></div>
+  </section>
+
+  <!-- SEKME 3: GRAFİKLER & ARŞİV & GÜN SONU Z-RAPORU -->
+  <section id="view-charts" class="hidden space-y-5">
+    <div class="bg-cardbg border border-borderline rounded-2xl p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="text-xs font-semibold text-slate-400">Grafik &amp; Z-Raporu Kapsamı:</span>
+        <div id="chartScopeButtons" class="flex flex-wrap items-center gap-1.5"></div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" onclick="recordTodaySnapshot(true)" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/35 transition flex items-center gap-1.5">
+          <i class="fa-solid fa-camera"></i>
+          <span>Bugünü Kaydet</span>
+        </button>
+        <button type="button" onclick="exportBackupJSON()" class="px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition flex items-center gap-1.5">
+          <i class="fa-solid fa-file-export"></i>
+          <span>JSON Yedek</span>
+        </button>
+        <button type="button" onclick="triggerImportJSON()" class="px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition flex items-center gap-1.5">
+          <i class="fa-solid fa-file-import"></i>
+          <span>JSON Yükle</span>
+        </button>
+        <button type="button" onclick="exportTransactionsCSV()" class="px-3 py-1.5 rounded-xl text-xs font-medium bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 transition flex items-center gap-1.5">
+          <i class="fa-solid fa-file-csv"></i>
+          <span>Excel / CSV</span>
+        </button>
+        <input id="jsonImportInput" type="file" accept=".json,application/json" class="hidden" onchange="handleImportJSON(event)">
+      </div>
+    </div>
+
+    <div id="chartsPerfStrip" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></div>
+
+    <!-- Grafik 1: Portföy Büyüme -->
+    <div class="bg-cardbg border border-borderline rounded-2xl p-4 sm:p-5 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 class="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+            <i class="fa-solid fa-chart-line text-amber-400"></i>
+            <span>Portföy Büyüme Grafiği (Toplam Değer vs Yatırılan Maliyet)</span>
+          </h3>
+          <p class="text-xs text-slate-400">Her işlemde veya fiyat çekmede otomatik gün sonu kaydı güncellenir (Halka arzlar hariç)</p>
+        </div>
+        <button type="button" onclick="toggleSnapshotEditor()" class="px-2.5 py-1.5 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+          <i class="fa-solid fa-clock-rotate-left mr-1"></i>Tarihsel Kayıt Ekle
+        </button>
+      </div>
+
+      <div id="snapshotEditorBox" class="hidden bg-slate-900/80 border border-borderline rounded-xl p-3.5">
+        <form onsubmit="submitManualSnapshot(event)" class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+          <div class="sm:col-span-3">
+            <label class="block text-[11px] text-slate-400 mb-1">Tarih</label>
+            <input id="snapDate" type="date" required class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400">
+          </div>
+          <div class="sm:col-span-3">
+            <label class="block text-[11px] text-slate-400 mb-1">Toplam Değer ₺</label>
+            <input id="snapValue" type="text" inputmode="decimal" required placeholder="Örn: 85000" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white tabular-nums focus:outline-none focus:border-amber-400">
+          </div>
+          <div class="sm:col-span-3">
+            <label class="block text-[11px] text-slate-400 mb-1">Yatırılan Maliyet ₺</label>
+            <input id="snapCost" type="text" inputmode="decimal" required placeholder="Örn: 70000" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white tabular-nums focus:outline-none focus:border-amber-400">
+          </div>
+          <div class="sm:col-span-3">
+            <button type="submit" class="w-full py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold transition">Kaydı Ekle</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="relative h-64 sm:h-72 w-full">
+        <canvas id="growthChartCanvas"></canvas>
+      </div>
+    </div>
+
+    <!-- Grafik 2 & 3 -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div class="bg-cardbg border border-borderline rounded-2xl p-4 sm:p-5 space-y-2">
+        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+          <i class="fa-solid fa-sack-dollar text-emerald-400"></i>
+          <span>Kümülatif Gerçekleşen K/Z &amp; Temettü Eğrisi</span>
+        </h3>
+        <div class="relative h-60 w-full">
+          <canvas id="realizedChartCanvas"></canvas>
+        </div>
+      </div>
+
+      <div class="bg-cardbg border border-borderline rounded-2xl p-4 sm:p-5 space-y-2">
+        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+          <i class="fa-solid fa-chart-pie text-sky-400"></i>
+          <span>Portföy Hisse Dağılımı</span>
+        </h3>
+        <div class="relative h-60 w-full">
+          <canvas id="allocChartCanvas"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- YENİ: Gün Sonu Z-Raporu Tablosu -->
+    <div class="bg-cardbg border border-borderline rounded-2xl p-4 sm:p-5 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 class="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+            <i class="fa-solid fa-receipt text-amber-400"></i>
+            <span id="zReportTitle">Gün Sonu Z-Raporu (Günlük Kapanış Dökümü)</span>
+          </h3>
+          <p class="text-xs text-slate-400">Her günün sonunda 3 portföyün ve toplam varlığın değer, maliyet ve günlük değişim özeti otomatik işlenir</p>
+        </div>
+        <span id="zReportCountBadge" class="text-xs px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300 tabular-nums">0 Gün</span>
+      </div>
+      <div class="overflow-x-auto max-h-[380px] overflow-y-auto">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead class="sticky top-0 z-10">
+            <tr class="bg-slate-900 border-b border-borderline text-[11px] uppercase tracking-wider text-slate-400">
+              <th class="py-2.5 px-3">Tarih</th>
+              <th class="py-2.5 px-3 text-right">Gün Sonu Varlık</th>
+              <th class="py-2.5 px-3 text-right">Yatırılan Maliyet</th>
+              <th class="py-2.5 px-3 text-right">Günlük Değişim</th>
+              <th class="py-2.5 px-3 text-right">Toplam K/Z</th>
+              <th class="py-2.5 px-3 text-center">Sil</th>
+            </tr>
+          </thead>
+          <tbody id="zReportTableBody" class="divide-y divide-borderline/70"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Kalıcı İşlem Arşivi Tablosu -->
+    <div class="bg-cardbg border border-borderline rounded-2xl p-4 sm:p-5 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 class="text-sm sm:text-base font-bold text-white">Kalıcı Alım / Satım &amp; Temettü Arşivi</h3>
+          <p class="text-xs text-slate-400">Tüm işlemler tarih damgasıyla saklanır (Halka arzlar dahil tam liste)</p>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <input id="archiveSearchInput" type="text" oninput="renderArchiveTable()" placeholder="Hisse veya not ara..." class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400 w-44">
+          <select id="archiveTypeFilter" onchange="renderArchiveTable()" class="bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400">
+            <option value="ALL">Tüm Türler</option>
+            <option value="BUY">Alım</option>
+            <option value="SELL">Satış</option>
+            <option value="DIVIDEND">Temettü</option>
+          </select>
+        </div>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="bg-slate-900/90 border-b border-borderline text-[11px] uppercase tracking-wider text-slate-400">
+              <th class="py-2 px-2.5">Tarih</th>
+              <th class="py-2 px-2.5">Portföy</th>
+              <th class="py-2 px-2.5">Tür</th>
+              <th class="py-2 px-2.5">Hisse</th>
+              <th class="py-2 px-2.5 text-right">Adet</th>
+              <th class="py-2 px-2.5 text-right">Fiyat</th>
+              <th class="py-2 px-2.5 text-right">Tutar</th>
+              <th class="py-2 px-2.5 text-right">Gerç. K/Z</th>
+              <th class="py-2 px-2.5">Not</th>
+              <th class="py-2 px-2.5 text-center">İşlem</th>
+            </tr>
+          </thead>
+          <tbody id="archiveTableBody" class="divide-y divide-borderline/70"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- Mobil Alt Menü -->
+<nav class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-cardbg/95 backdrop-blur border-t border-borderline grid grid-cols-3 text-xs">
+  <button type="button" onclick="setTab('portfolio')" id="tab-mob-portfolio" class="py-2.5 flex flex-col items-center gap-1 font-medium"></button>
+  <button type="button" onclick="setTab('cash')" id="tab-mob-cash" class="py-2.5 flex flex-col items-center gap-1 font-medium"></button>
+  <button type="button" onclick="setTab('charts')" id="tab-mob-charts" class="py-2.5 flex flex-col items-center gap-1 font-medium"></button>
+</nav>
+
+<!-- Toast Bildirim -->
+<div id="toastBox" class="hidden fixed bottom-16 md:bottom-5 right-4 z-50 px-3.5 py-2.5 rounded-xl text-xs font-semibold shadow-2xl border transition"></div>
+
+<!-- Modal -->
+<div id="modalBackdrop" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3" onclick="if(event.target===this) closeModal()">
+  <div class="bg-cardbg border border-borderline rounded-2xl w-full max-w-lg p-4 sm:p-5 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
+    <div class="flex items-center justify-between border-b border-borderline pb-2.5">
+      <h3 id="modalTitle" class="text-sm sm:text-base font-bold text-white">Başlık</h3>
+      <button type="button" onclick="closeModal()" class="text-slate-400 hover:text-white text-xl leading-none px-1">&times;</button>
+    </div>
+    <div id="modalBody" class="space-y-3 text-sm"></div>
+  </div>
+</div>
+
+<script>
+// ==================== SABİTLER & YARDIMCILAR ====================
+const STORAGE_KEY = 'bist_kervan_v6';
+const DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbzZ1nYSHRH-40hPQfjvSMCJY1OKhjvzWlJZChU_9B6alhxr27DYezmdeR6dpbCdchko/exec';
+const KERVAN_TR_MONTHS = ['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'];
+const MONTHS_2027 = [
+  { key: 'base', label: 'Başlangıç' },
+  { key: '2027-01', label: 'Oca.27' }, { key: '2027-02', label: 'Şub.27' },
+  { key: '2027-03', label: 'Mar.27' }, { key: '2027-04', label: 'Nis.27' },
+  { key: '2027-05', label: 'May.27' }, { key: '2027-06', label: 'Haz.27' },
+  { key: '2027-07', label: 'Tem.27' }, { key: '2027-08', label: 'Ağu.27' },
+  { key: '2027-09', label: 'Eyl.27' }, { key: '2027-10', label: 'Eki.27' },
+  { key: '2027-11', label: 'Kas.27' }, { key: '2027-12', label: 'Ara.27' }
+];
+
+let chartInstances = { growth: null, realized: null, alloc: null };
+let targetFormSide = 'BUY';
+let cashHistoryFilter = 'ALL';
+let chartScope = 'active';
+let kervanMenuOpen = false;
+let kervanDistMonth = '2027-01';
+let tableSort = { col: null, dir: 'asc' }; // col: 'ticker'|'lots'|'avgCost'|'curPrice'|'totalCost'|'marketVal'|'pnl'
+let kervanLastPull = { codes: [], priceMap: {} };
+let lastSyncDiagnostic = 'Henüz senkronizasyon yapılmadı.';
+let toastTimer = null;
+
+function safeGet(key) {
+  try { return localStorage.getItem(key); } catch (e) { return null; }
+}
+function safeSet(key, val) {
+  try { localStorage.setItem(key, val); } catch (e) {}
+}
+function safeClone(obj) {
+  return JSON.parse(JSON.stringify(obj));
+}
+function toNum(v) {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
+  if (typeof v === 'string') {
+    const s = v.trim().replace(/\s+/g, '');
+    if (!s) return 0;
+    const normalized = (s.includes(',') && s.includes('.'))
+      ? s.replace(/\./g, '').replace(',', '.')
+      : s.replace(',', '.');
+    const n = Number(normalized);
+    return Number.isFinite(n) ? n : 0;
+  }
+  return 0;
+}
+function fmtTL(v) {
+  return toNum(v).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ₺';
+}
+function fmtNum(v, dec = 2) {
+  return toNum(v).toLocaleString('tr-TR', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+}
+function todayISO() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function kervanMonthKey(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+function fmtDateTR(iso) {
+  if (!iso) return '-';
+  const parts = String(iso).split('-');
+  return parts.length === 3 ? `${parts[2]}.${parts[1]}.${parts[0]}` : iso;
+}
+function escapeHtml(str) {
+  return String(str ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+}
+function escapeAttr(str) {
+  return escapeHtml(str).replaceAll("'", '&#39;');
+}
+function showToast(msg, type = 'ok') {
+  const box = document.getElementById('toastBox');
+  if (!box) return;
+  const styles = {
+    ok: 'bg-emerald-950/95 text-emerald-200 border-emerald-500/40',
+    warn: 'bg-amber-950/95 text-amber-200 border-amber-500/40',
+    err: 'bg-rose-950/95 text-rose-200 border-rose-500/40'
+  };
+  box.className = `fixed bottom-16 md:bottom-5 right-4 z-50 px-3.5 py-2.5 rounded-xl text-xs font-semibold shadow-2xl border ${styles[type] || styles.ok}`;
+  box.textContent = msg;
+  box.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => box.classList.add('hidden'), 3000);
+}
+
+// ==================== VERİ YAPISI & NORMALİZASYON ====================
+function makeMonthlyPlan(basePrice = 0, baseLots = 0) {
+  const plan = {};
+  MONTHS_2027.forEach(m => {
+    plan[m.key] = { price: 0, lots: 0, done: false, ded: 0, doneAt: '', txId: '', boughtLots: 0 };
+  });
+  if (basePrice > 0 && baseLots > 0) {
+    plan.base.price = basePrice;
+    plan.base.lots = baseLots;
+  }
+  return plan;
+}
+
+function makePortfolio(id, name, mode, monthlyBudget = 1000, cash = 0, positions = [], extraAssets = []) {
+  return {
+    id,
+    name,
+    mode, // 'trade' | 'longterm'
+    monthlyBudget,
+    cash,
+    selectedPosId: positions[0]?.id || null,
+    positions,
+    extraAssets,
+    ipoTickers: [],
+    cashFlows: [],
+    lastAutoDeposit: ''
+  };
+}
+
+const INITIAL_STATE = {
+  sheetsUrl: DEFAULT_SHEETS_URL,
+  activeTab: 'portfolio',
+  activePortfolioId: 'pf_1',
+  fxRates: { USD: 50.86, EUR: 55.28 },
+  portfolios: [
+    makePortfolio('pf_1', '1. Portföy (Trade)', 'trade', 0, 15000, [
+      {
+        id: 'pos_ulker',
+        ticker: 'ULKER',
+        lots: 84,
+        avgCost: 86.23,
+        currentPrice: 63.65,
+        dailyChangePct: -2.15,
+        targetSellPrice: 95.00,
+        stopPrice: 58.00,
+        note: 'Ana trade pozisyonu • Destekte ortalama düşürme hedefleri takip ediliyor',
+        targets: [
+          { id: 'ord_1', side: 'BUY', price: 60.00, lots: 50, note: 'Destek kademesi / Ort. düşürme', status: 'PENDING', executedAt: '' },
+          { id: 'ord_2', side: 'SELL', price: 95.00, lots: 40, note: 'İlk kâr al hedefi', status: 'PENDING', executedAt: '' }
+        ],
+        monthlyPlan: makeMonthlyPlan(86.23, 84),
+        bucket: 'core',
+        planModel: 2
+      }
+    ], [
+      { id: 'ast_1', name: 'Gram Altın', amount: 10, unitPrice: 3150, note: 'Kenar varlık' }
+    ]),
+    makePortfolio('pf_2', '2. Portföy (Uzun Vade)', 'longterm', 1000, 2500, [
+      {
+        id: 'pos_bimas',
+        ticker: 'BIMAS',
+        lots: 10,
+        avgCost: 365.00,
+        currentPrice: 372.00,
+        dailyChangePct: 0.13,
+        targetSellPrice: 0,
+        stopPrice: 0,
+        note: '2027 düzenli biriktirme',
+        targets: [],
+        monthlyPlan: makeMonthlyPlan(365.00, 10),
+        bucket: 'core',
+        planModel: 2
+      },
+      {
+        id: 'pos_aghol',
+        ticker: 'AGHOL',
+        lots: 100,
+        avgCost: 23.80,
+        currentPrice: 24.34,
+        dailyChangePct: -0.16,
+        targetSellPrice: 0,
+        stopPrice: 0,
+        note: '2027 düzenli biriktirme',
+        targets: [],
+        monthlyPlan: makeMonthlyPlan(23.80, 100),
+        bucket: 'core',
+        planModel: 2
+      }
+    ], []),
+    makePortfolio('pf_3', '3. Portföy (Uzun Vade 2)', 'longterm', 1000, 0, [], [])
+  ],
+  transactions: [
+    { id: 'tx_1', date: todayISO(), portfolioId: 'pf_1', type: 'BUY', ticker: 'ULKER', lots: 84, price: 86.23, total: 7243.32, pnl: 0, note: 'İlk giriş alımı' }
+  ],
+  snapshots: []
+};
+
+function normalizePosition(p) {
+  const plan = makeMonthlyPlan();
+  if (p.monthlyPlan && typeof p.monthlyPlan === 'object') {
+    MONTHS_2027.forEach(m => {
+      const c = p.monthlyPlan[m.key];
+      if (c) {
+        plan[m.key] = {
+          price: toNum(c.price),
+          lots: toNum(c.lots),
+          done: !!c.done,
+          ded: toNum(c.ded),
+          doneAt: String(c.doneAt || ''),
+          txId: String(c.txId || ''),
+          boughtLots: toNum(c.boughtLots)
+        };
+      }
+    });
+  } else if (toNum(p.lots) > 0 && toNum(p.avgCost) > 0) {
+    plan.base = { price: toNum(p.avgCost), lots: toNum(p.lots), done: false, ded: 0, doneAt: '', txId: '', boughtLots: 0 };
+  }
+
+  let lots = toNum(p.lots);
+  let avgCost = toNum(p.avgCost);
+  if (lots <= 0 && avgCost <= 0) {
+    let ml = 0, mc = 0;
+    MONTHS_2027.forEach(m => {
+      const e = plan[m.key];
+      if ((m.key === 'base' || e.done) && toNum(e.price) > 0 && toNum(e.lots) > 0) {
+        ml += toNum(e.lots);
+        mc += toNum(e.price) * toNum(e.lots);
+      }
+    });
+    if (ml > 0) {
+      lots = ml;
+      avgCost = mc / ml;
+    }
+  }
+
+  const targets = Array.isArray(p.targets) ? p.targets.map((t, idx) => ({
+    id: t.id || ('ord_' + Date.now() + '_' + idx),
+    side: t.side === 'SELL' ? 'SELL' : 'BUY',
+    price: toNum(t.price),
+    lots: toNum(t.lots),
+    note: String(t.note || ''),
+    status: t.status === 'EXECUTED' ? 'EXECUTED' : 'PENDING',
+    executedAt: String(t.executedAt || ''),
+    txId: t.txId || '',
+    prevSnapshot: t.prevSnapshot || null,
+    planAlloc: Array.isArray(t.planAlloc) ? t.planAlloc : []
+  })) : [];
+
+  return {
+    id: p.id || ('pos_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)),
+    ticker: String(p.ticker || '').toUpperCase().trim(),
+    lots,
+    avgCost,
+    currentPrice: toNum(p.currentPrice) || avgCost,
+    dailyChangePct: toNum(p.dailyChangePct),
+    targetSellPrice: toNum(p.targetSellPrice),
+    stopPrice: toNum(p.stopPrice),
+    note: String(p.note || ''),
+    targets,
+    monthlyPlan: plan,
+    bucket: p.bucket === 'ipo' ? 'ipo' : 'core',
+    planModel: p.planModel === 2 ? 2 : 0,
+    priceSrc: (p.priceSrc === 'sheet' || p.priceSrc === 'manual') ? p.priceSrc : '',
+    priceAt: String(p.priceAt || '')
+  };
+}
+
+function normalizeState(rawObj) {
+  const base = safeClone(INITIAL_STATE);
+  if (!rawObj || typeof rawObj !== 'object') return base;
+  const rawPfs = Array.isArray(rawObj.portfolios) ? rawObj.portfolios : [];
+  const defaultMeta = [
+    { id: 'pf_1', name: '1. Portföy (Trade)', mode: 'trade', budget: 0 },
+    { id: 'pf_2', name: '2. Portföy (Uzun Vade)', mode: 'longterm', budget: 1000 },
+    { id: 'pf_3', name: '3. Portföy (Uzun Vade 2)', mode: 'longterm', budget: 1000 }
+  ];
+
+  const seenIds = new Set();
+  const portfolios = defaultMeta.map((dm, idx) => {
+    const src = rawPfs[idx] || {};
+    let pfId = String(src.id || dm.id);
+    if (seenIds.has(pfId)) pfId = dm.id + '_' + idx;
+    seenIds.add(pfId);
+
+    const mode = (src.mode === 'trade' || src.mode === 'longterm') ? src.mode : dm.mode;
+    const positions = Array.isArray(src.positions) ? src.positions.map(p => normalizePosition(p)) : [];
+    const selectedPosId = src.selectedPosId && positions.some(p => p.id === src.selectedPosId)
+      ? src.selectedPosId
+      : (positions[0]?.id || null);
+
+    const pf = {
+      id: pfId,
+      name: String(src.name || dm.name),
+      mode,
+      monthlyBudget: toNum(src.monthlyBudget ?? dm.budget),
+      cash: toNum(src.cash),
+      selectedPosId,
+      positions,
+      extraAssets: Array.isArray(src.extraAssets) ? src.extraAssets : [],
+      ipoTickers: Array.isArray(src.ipoTickers) ? src.ipoTickers : [],
+      cashFlows: Array.isArray(src.cashFlows) ? src.cashFlows.map(f => ({
+        id: String(f.id || ('cf_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6))),
+        date: String(f.date || ''),
+        type: f.type === 'OUT' ? 'OUT' : 'IN',
+        amount: toNum(f.amount),
+        note: String(f.note || ''),
+        auto: !!f.auto
+      })) : [],
+      lastAutoDeposit: typeof src.lastAutoDeposit === 'string' ? src.lastAutoDeposit : ''
+    };
+    kervanSyncIpoTickers(pf);
+    return pf;
+  });
+
+  const activePortfolioId = portfolios.some(p => p.id === rawObj.activePortfolioId)
+    ? rawObj.activePortfolioId
+    : portfolios[0].id;
+
+  return {
+    sheetsUrl: String(rawObj.sheetsUrl || DEFAULT_SHEETS_URL),
+    activeTab: ['portfolio', 'cash', 'charts'].includes(rawObj.activeTab) ? rawObj.activeTab : 'portfolio',
+    activePortfolioId,
+    fxRates: {
+      USD: toNum(rawObj.fxRates?.USD || 50.86),
+      EUR: toNum(rawObj.fxRates?.EUR || 55.28)
+    },
+    portfolios,
+    transactions: Array.isArray(rawObj.transactions) ? rawObj.transactions : [],
+    snapshots: Array.isArray(rawObj.snapshots) ? rawObj.snapshots : []
+  };
+}
+
+function loadState() {
+  try {
+    const raw = safeGet(STORAGE_KEY) || safeGet('bist_kervan_v5') || safeGet('bist_kervan_v4');
+    if (raw) return normalizeState(JSON.parse(raw));
+  } catch (e) {}
+  return safeClone(INITIAL_STATE);
+}
+
+let state = loadState();
+
+function getActivePortfolio() {
+  return state.portfolios.find(p => p.id === state.activePortfolioId) || state.portfolios[0];
+}
+
+function getPortfolioName(pfId) {
+  return state.portfolios.find(p => p.id === pfId)?.name || 'Portföy';
+}
+
+function kervanCore(pf) {
+  return (pf.positions || []).filter(p => p.bucket !== 'ipo');
+}
+
+function kervanEffLots(c) {
+  return Math.max(0, toNum(c.lots) - toNum(c.ded));
+}
+
+function kervanSyncIpoTickers(pf) {
+  const set = new Set(pf.ipoTickers || []);
+  (pf.positions || []).forEach(p => {
+    if (p.bucket === 'ipo') set.add(p.ticker);
+  });
+  pf.ipoTickers = Array.from(set);
+}
+
+function kervanIsIpoTx(tx) {
+  const pf = state.portfolios.find(p => p.id === tx.portfolioId);
+  return !!(pf && (pf.ipoTickers || []).includes(tx.ticker));
+}
+
+function saveState(skipSnapshot = false) {
+  const pf = getActivePortfolio();
+  if (!pf.positions.some(p => p.id === pf.selectedPosId)) {
+    pf.selectedPosId = pf.positions[0]?.id || null;
+  }
+  if (!skipSnapshot) upsertTodaySnapshotSilent();
+  safeSet(STORAGE_KEY, JSON.stringify(state));
+  renderAll();
+}
+
+// ==================== HESAPLAMALAR & GÜN SONU SNAPSHOT ====================
+function calcPosition(pos) {
+  const lots = toNum(pos.lots);
+  const avgCost = toNum(pos.avgCost);
+  const curPrice = toNum(pos.currentPrice);
+  const totalCost = lots * avgCost;
+  const marketVal = lots * curPrice;
+  const pnl = lots > 0 ? marketVal - totalCost : 0;
+  const pnlPct = totalCost > 0 ? (pnl / totalCost) * 100 : 0;
+  const pendingCount = (pos.targets || []).filter(t => t.status === 'PENDING').length;
+  return { lots, avgCost, curPrice, totalCost, marketVal, pnl, pnlPct, pendingCount };
+}
+
+function calcPortfolioTotals(pf) {
+  let portVal = 0, portCost = 0;
+  (pf.positions || []).forEach(p => {
+    const c = calcPosition(p);
+    portVal += c.marketVal;
+    portCost += c.totalCost;
+  });
+  const openPnl = portVal - portCost;
+  const openPnlPct = portCost > 0 ? (openPnl / portCost) * 100 : 0;
+
+  let salesPnl = 0, divTotal = 0;
+  (state.transactions || []).forEach(tx => {
+    if (tx.portfolioId !== pf.id) return;
+    if (tx.type === 'SELL') salesPnl += toNum(tx.pnl);
+    if (tx.type === 'DIVIDEND') divTotal += toNum(tx.total);
+  });
+  const realizedTotal = salesPnl + divTotal;
+
+  let extraVal = 0;
+  (pf.extraAssets || []).forEach(a => { extraVal += toNum(a.amount) * toNum(a.unitPrice); });
+  const cashVal = toNum(pf.cash);
+  const totalWealth = portVal + cashVal + extraVal;
+
+  return { portVal, portCost, openPnl, openPnlPct, salesPnl, divTotal, realizedTotal, extraVal, cashVal, totalWealth };
+}
+
+function upsertTodaySnapshotSilent() {
+  const date = todayISO();
+  let allVal = 0, allCost = 0;
+  const byPf = {};
+  state.portfolios.forEach(pf => {
+    kervanSyncIpoTickers(pf);
+    const ipoSet = new Set(pf.ipoTickers || []);
+    let coreVal = 0, coreCost = 0, ipoCost = 0;
+    (pf.positions || []).forEach(p => {
+      const c = calcPosition(p);
+      if (p.bucket === 'ipo') ipoCost += c.totalCost;
+      else { coreVal += c.marketVal; coreCost += c.totalCost; }
+    });
+    let ipoPnl = 0, ipoDiv = 0;
+    (state.transactions || []).forEach(tx => {
+      if (tx.portfolioId !== pf.id || !ipoSet.has(tx.ticker)) return;
+      if (tx.type === 'SELL') ipoPnl += toNum(tx.pnl);
+      if (tx.type === 'DIVIDEND') ipoDiv += toNum(tx.total);
+    });
+    let extra = 0;
+    (pf.extraAssets || []).forEach(a => { extra += toNum(a.amount) * toNum(a.unitPrice); });
+    const cash = toNum(pf.cash) + ipoCost - ipoPnl - ipoDiv;
+    const val = coreVal + cash + extra;
+    const cost = coreCost + cash + extra;
+    byPf[pf.id] = { value: Number(val.toFixed(2)), cost: Number(cost.toFixed(2)) };
+    allVal += val;
+    allCost += cost;
+  });
+
+  const existing = state.snapshots.find(s => s.date === date);
+  const entry = { date, value: Number(allVal.toFixed(2)), cost: Number(allCost.toFixed(2)), byPf };
+  if (existing) Object.assign(existing, entry);
+  else {
+    state.snapshots.push(entry);
+    state.snapshots.sort((a, b) => a.date.localeCompare(b.date));
+  }
+}
+
+function recordTodaySnapshot(withToast = false) {
+  upsertTodaySnapshotSilent();
+  safeSet(STORAGE_KEY, JSON.stringify(state));
+  if (withToast) showToast('Bugünün gün sonu Z-Raporu kaydedildi.', 'ok');
+  renderChartsTab();
+}
+
+// ==================== ÜST BAŞLIK PORTFÖY MENÜSÜ & NAVİGASYON ====================
+document.addEventListener('click', () => {
+  if (kervanMenuOpen) {
+    kervanMenuOpen = false;
+    renderHeaderPortfolioMenu();
+  }
+});
+
+function toggleHeaderMenu(ev) {
+  if (ev) ev.stopPropagation();
+  kervanMenuOpen = !kervanMenuOpen;
+  renderHeaderPortfolioMenu();
+}
+
+function switchPortfolio(pfId, ev) {
+  if (ev) ev.stopPropagation();
+  kervanMenuOpen = false;
+  const targetPf = state.portfolios.find(p => p.id === pfId);
+  if (!targetPf) return;
+  state.activePortfolioId = targetPf.id;
+  if (!targetPf.positions.some(p => p.id === targetPf.selectedPosId)) {
+    targetPf.selectedPosId = targetPf.positions[0]?.id || null;
+  }
+  safeSet(STORAGE_KEY, JSON.stringify(state));
+  renderAll();
+}
+
+function renameSinglePortfolio(pfId, ev) {
+  if (ev) ev.stopPropagation();
+  kervanMenuOpen = false;
+  const pf = state.portfolios.find(p => p.id === pfId);
+  if (!pf) return;
+  const n = prompt('Portföy adı:', pf.name);
+  if (n && n.trim()) {
+    pf.name = n.trim();
+    saveState(true);
+    showToast('Portföy adı güncellendi.', 'ok');
+  }
+}
+
+function renderHeaderPortfolioMenu() {
+  const c = document.getElementById('pfHeaderBar');
+  if (!c) return;
+  const act = getActivePortfolio();
+  const tag = pf => pf.mode === 'trade'
+    ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 font-semibold">Trade</span>'
+    : '<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-semibold">2027</span>';
+
+  const items = state.portfolios.map(pf => {
+    const t = calcPortfolioTotals(pf);
+    const isAct = pf.id === act.id;
+    return `
+      <div onclick="switchPortfolio('${pf.id}', event)" class="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl cursor-pointer transition ${
+        isAct ? 'bg-amber-500/20 text-amber-200 border border-amber-500/30' : 'text-slate-300 hover:bg-slate-800'
+      }">
+        <div class="min-w-0">
+          <div class="font-bold text-xs sm:text-sm truncate">${escapeHtml(pf.name)}</div>
+          <div class="text-[11px] text-slate-400 tabular-nums">${fmtTL(t.totalWealth)}</div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          ${tag(pf)}
+          <button type="button" onclick="renameSinglePortfolio('${pf.id}', event)" class="text-slate-400 hover:text-amber-300 p-1" title="Adı değiştir">
+            <i class="fa-solid fa-pen text-[11px]"></i>
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  c.innerHTML = `
+    <div class="relative">
+      <button type="button" onclick="toggleHeaderMenu(event)" class="flex items-center gap-2.5 px-4 sm:px-5 py-2 rounded-2xl border bg-amber-500/15 hover:bg-amber-500/20 border-amber-400/50 text-amber-200 shadow-lg shadow-amber-500/10 transition">
+        <span class="text-sm sm:text-lg font-extrabold tracking-tight">${escapeHtml(act.name)}</span>
+        ${tag(act)}
+        <i class="fa-solid fa-chevron-${kervanMenuOpen ? 'up' : 'down'} text-xs ml-0.5"></i>
+      </button>
+      ${kervanMenuOpen ? `
+        <div onclick="event.stopPropagation()" class="absolute left-1/2 -translate-x-1/2 mt-2 w-80 max-w-[92vw] z-50 bg-cardbg border border-borderline rounded-2xl p-2 shadow-2xl space-y-1">
+          ${items}
+          <button type="button" onclick="kervanMenuOpen=false;openRenameAllPortfoliosModal()" class="w-full mt-1 px-3 py-2 rounded-xl text-xs font-semibold text-amber-300 bg-slate-900 hover:bg-slate-800 text-left flex items-center gap-2">
+            <i class="fa-solid fa-gear"></i>
+            <span>Portföy İsimlerini &amp; Modlarını Düzenle</span>
+          </button>
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+
+function setTab(tab) {
+  state.activeTab = tab;
+  safeSet(STORAGE_KEY, JSON.stringify(state));
+  renderAll();
+}
+
+function renderFxBadges() {
+  const wrap = document.getElementById('fxBadgesWrap');
+  const usd = toNum(state.fxRates?.USD);
+  const eur = toNum(state.fxRates?.EUR);
+  if (usd > 0 || eur > 0) {
+    wrap.className = 'flex items-center gap-1.5';
+    wrap.innerHTML = `
+      ${usd > 0 ? `<span class="text-[11px] px-2 py-0.5 rounded-full bg-slate-800/90 border border-slate-700 text-emerald-300 tabular-nums font-medium">$ ${fmtNum(usd, 2)}</span>` : ''}
+      ${eur > 0 ? `<span class="text-[11px] px-2 py-0.5 rounded-full bg-slate-800/90 border border-slate-700 text-sky-300 tabular-nums font-medium">€ ${fmtNum(eur, 2)}</span>` : ''}
+    `;
+  } else {
+    wrap.className = 'hidden';
+  }
+}
+
+function renderTabs() {
+  const tabs = [
+    { id: 'portfolio', label: 'Portföy & Detay', icon: 'fa-layer-group' },
+    { id: 'cash', label: 'Kasa & Geçmiş', icon: 'fa-wallet' },
+    { id: 'charts', label: 'Grafikler & Arşiv', icon: 'fa-chart-line' }
+  ];
+  tabs.forEach(t => {
+    const active = state.activeTab === t.id;
+    const desk = document.getElementById('tab-desk-' + t.id);
+    if (desk) {
+      desk.className = `py-2.5 border-b-2 font-medium transition flex items-center gap-2 ${
+        active ? 'border-amber-400 text-amber-300' : 'border-transparent text-slate-400 hover:text-slate-200'
+      }`;
+      desk.innerHTML = `<i class="fa-solid ${t.icon}"></i><span>${t.label}</span>`;
+    }
+    const mob = document.getElementById('tab-mob-' + t.id);
+    if (mob) {
+      mob.className = `py-2.5 flex flex-col items-center gap-1 font-medium ${
+        active ? 'text-amber-400 bg-slate-800/60' : 'text-slate-400'
+      }`;
+      mob.innerHTML = `<i class="fa-solid ${t.icon} text-sm"></i><span class="text-[11px]">${t.label.split(' ')[0]}</span>`;
+    }
+  });
+}
+
+function renderViews() {
+  ['portfolio', 'cash', 'charts'].forEach(v => {
+    const el = document.getElementById('view-' + v);
+    if (el) el.classList.toggle('hidden', state.activeTab !== v);
+  });
+}
+
+// ==================== MOD DURUM ŞERİDİ & CANLI BÜTÇE GÜNCELLEME ====================
+function updateMonthlyBudget(val, fromInput = false) {
+  const pf = getActivePortfolio();
+  pf.monthlyBudget = Math.max(0, toNum(val));
+  safeSet(STORAGE_KEY, JSON.stringify(state));
+
+  // Canlı hesaplama güncellemesi (input odağını kaybetmeden metinleri ve detay panelini yeniler)
+  const core = kervanCore(pf);
+  const share = core.length > 0 ? pf.monthlyBudget / core.length : pf.monthlyBudget;
+  const shareEl = document.getElementById('perStockMonthlyLabel');
+  if (shareEl) shareEl.textContent = fmtTL(share);
+
+  if (!fromInput) {
+    renderModeStatusStrip();
+  }
+  renderDetailPanel();
+}
+
+function renderModeStatusStrip() {
+  const pf = getActivePortfolio();
+  const strip = document.getElementById('modeStatusStrip');
+  if (!strip) return;
+
+  let grandTotal = 0;
+  state.portfolios.forEach(p => { grandTotal += calcPortfolioTotals(p).totalWealth; });
+
+  if (pf.mode === 'trade') {
+    const pendingAll = pf.positions.reduce((acc, p) => acc + (p.targets || []).filter(t => t.status === 'PENDING').length, 0);
+    strip.innerHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex items-center gap-2 text-slate-300 flex-wrap">
+          <span class="px-2 py-0.5 rounded-lg bg-sky-500/15 text-sky-300 border border-sky-500/30 font-semibold">Trade Modu</span>
+          <span>Doğrudan alım girişi + çift yönlü <strong>ALIM / SATIŞ</strong> emir planı</span>
+        </div>
+        <div class="flex items-center gap-3 text-slate-400 tabular-nums">
+          <span>Bekleyen Emir: <strong class="text-amber-300">${pendingAll}</strong></span>
+          <span>3 Portföy Toplam: <strong class="text-white">${fmtTL(grandTotal)}</strong></span>
+        </div>
+      </div>
+    `;
+  } else {
+    const core = kervanCore(pf);
+    const ipoCount = (pf.positions || []).length - core.length;
+    const budget = toNum(pf.monthlyBudget);
+    const share = core.length > 0 ? budget / core.length : 0;
+    const opts = MONTHS_2027.filter(m => m.key !== 'base')
+      .map(m => `<option value="${m.key}" ${m.key === kervanDistMonth ? 'selected' : ''}>${m.label}</option>`).join('');
+
+    strip.innerHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-2.5 text-xs">
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">Uzun Vade 2027</span>
+          <span class="text-slate-400">Aylık Düzenli Alım Bütçesi:</span>
+          <div class="flex items-center gap-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 focus-within:border-emerald-400">
+            <input type="text" inputmode="decimal" value="${budget}"
+              oninput="updateMonthlyBudget(this.value, true)"
+              onchange="updateMonthlyBudget(this.value, false)"
+              class="w-20 bg-transparent text-white font-bold tabular-nums text-right focus:outline-none">
+            <span class="text-slate-400">₺</span>
+          </div>
+        </div>
+        <div class="flex items-center gap-3 text-slate-300 tabular-nums flex-wrap">
+          <span>Rutin Hisse: <strong class="text-white">${core.length}</strong>${ipoCount > 0 ? ` <span class="text-amber-300/90">(${ipoCount} halka arz hariç)</span>` : ''}</span>
+          <span>Hisse Başı Aylık: <strong id="perStockMonthlyLabel" class="text-emerald-400">${fmtTL(share)}</strong></span>
+          <span class="text-slate-500 hidden xl:inline">|</span>
+          <span class="text-slate-400">3 Portföy Toplam: <strong class="text-white">${fmtTL(grandTotal)}</strong></span>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 mt-2.5 pt-2.5 border-t border-borderline/70 text-xs">
+        <span class="text-slate-400">Toplu Dağıt:</span>
+        <select onchange="kervanDistMonth = this.value" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-white">${opts}</select>
+        <button type="button" onclick="distributeSelected()" class="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-semibold transition">Bu Ayı Tüm Hisselere Dağıt</button>
+        <button type="button" onclick="distributeAllEmpty()" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 font-semibold transition">Tüm Boş Ayları Dağıt</button>
+        <span class="text-slate-500">(Yalnızca ${core.length} rutin hisseye bölünür)</span>
+      </div>
+    `;
+  }
+
+  // Halka arz özeti varsa altına ekle
+  const ipo = (pf.positions || []).filter(p => p.bucket === 'ipo');
+  if (ipo.length) {
+    let val = 0, cost = 0;
+    ipo.forEach(p => { const c = calcPosition(p); val += c.marketVal; cost += c.totalCost; });
+    const tail = pf.mode === 'trade'
+      ? 'Grafiklere girmez; portföy değeri ve kasaya yansır.'
+      : 'Aylık rutin alıma ve uzun vade grafiğine girmez; portföy değeri ve kasaya yansır.';
+    strip.insertAdjacentHTML('beforeend', `
+      <div class="flex flex-wrap items-center gap-3 mt-2.5 pt-2.5 border-t border-borderline/70 text-xs text-slate-300">
+        <span class="px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/30 font-semibold"><i class="fa-solid fa-rocket mr-1"></i>Halka Arz</span>
+        <span>${ipo.length} hisse • Değer: <strong class="text-white tabular-nums">${fmtTL(val)}</strong> • K/Z: <strong class="${val - cost >= 0 ? 'text-emerald-400' : 'text-rose-400'} tabular-nums">${fmtTL(val - cost)}</strong></span>
+        <span class="text-slate-400">${tail}</span>
+      </div>
+    `);
+  }
+}
+
+// ==================== KPI KARTLARI (AKTİF PORTFÖY ÖZEL) ====================
+function renderKPIs() {
+  const pf = getActivePortfolio();
+  const t = calcPortfolioTotals(pf);
+
+  document.getElementById('kpiLabelVal').textContent = `${pf.name} — Hisse Değeri`;
+  document.getElementById('kpiPortfolioVal').textContent = fmtTL(t.portVal);
+  document.getElementById('kpiPortfolioCost').textContent = 'Maliyet: ' + fmtTL(t.portCost);
+
+  const pnlEl = document.getElementById('kpiUnrealized');
+  const pctEl = document.getElementById('kpiUnrealizedPct');
+  pnlEl.textContent = (t.openPnl >= 0 ? '+' : '') + fmtTL(t.openPnl);
+  pnlEl.className = `text-lg sm:text-xl font-bold tabular-nums mt-1 ${t.openPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+  pctEl.textContent = (t.openPnlPct >= 0 ? '+' : '') + fmtNum(t.openPnlPct, 2) + '%';
+  pctEl.className = `text-[11px] font-medium tabular-nums mt-0.5 ${t.openPnlPct >= 0 ? 'text-emerald-400/90' : 'text-rose-400/90'}`;
+
+  const realEl = document.getElementById('kpiRealized');
+  realEl.textContent = (t.realizedTotal >= 0 ? '+' : '') + fmtTL(t.realizedTotal);
+  realEl.className = `text-lg sm:text-xl font-bold tabular-nums mt-1 ${t.realizedTotal >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+  document.getElementById('kpiRealizedSub').textContent = `Satış: ${fmtTL(t.salesPnl)} • Temettü: ${fmtTL(t.divTotal)}`;
+
+  document.getElementById('kpiTotalWealth').textContent = fmtTL(t.totalWealth);
+  document.getElementById('kpiCashSub').textContent = `Nakit: ${fmtTL(t.cashVal)} • Ek: ${fmtTL(t.extraVal)}`;
+}
+
+// ==================== SEKME 1: SIRALANABİLİR PORTFÖY TABLOSU ====================
+function toggleTableSort(col) {
+  if (tableSort.col === col) {
+    tableSort.dir = tableSort.dir === 'asc' ? 'desc' : 'asc';
+  } else {
+    tableSort.col = col;
+    tableSort.dir = col === 'ticker' ? 'asc' : 'desc';
+  }
+  renderPortfolioTable();
+}
+
+function getSortedPositions(positions) {
+  if (!tableSort.col) return positions;
+  const mult = tableSort.dir === 'asc' ? 1 : -1;
+  return positions.slice().sort((a, b) => {
+    const ca = calcPosition(a);
+    const cb = calcPosition(b);
+    switch (tableSort.col) {
+      case 'ticker': return a.ticker.localeCompare(b.ticker, 'tr') * mult;
+      case 'lots': return (ca.lots - cb.lots) * mult;
+      case 'avgCost': return (ca.avgCost - cb.avgCost) * mult;
+      case 'curPrice': return (ca.curPrice - cb.curPrice) * mult;
+      case 'totalCost': return (ca.totalCost - cb.totalCost) * mult;
+      case 'marketVal': return (ca.marketVal - cb.marketVal) * mult;
+      case 'pnl': return (ca.pnl - cb.pnl) * mult;
+      case 'pnlPct': return (ca.pnlPct - cb.pnlPct) * mult;
+      default: return 0;
+    }
+  });
+}
+
+function renderPortfolioTable() {
+  const pf = getActivePortfolio();
+  const headRow = document.getElementById('portfolioTableHeadRow');
+  const tbody = document.getElementById('portfolioTableBody');
+  document.getElementById('activePortfolioHeading').textContent = `${pf.name} — Portföy Listesi`;
+  document.getElementById('posCountBadge').textContent = `${pf.positions.length} Hisse`;
+
+  const cols = [
+    { key: 'ticker', label: 'Hisse', align: 'text-left' },
+    { key: 'lots', label: 'Adet', align: 'text-right' },
+    { key: 'avgCost', label: 'Ort. Maliyet', align: 'text-right' },
+    { key: 'curPrice', label: 'Güncel Fiyat', align: 'text-right' },
+    { key: 'totalCost', label: 'Yatırım', align: 'text-right' },
+    { key: 'marketVal', label: 'Anlık Değer', align: 'text-right' },
+    { key: 'pnl', label: 'Kâr / Zarar', align: 'text-right' }
+  ];
+
+  headRow.innerHTML = cols.map(c => {
+    const active = tableSort.col === c.key;
+    const arrow = active ? (tableSort.dir === 'asc' ? ' ▲' : ' ▼') : ' ⇅';
+    return `<th onclick="toggleTableSort('${c.key}')" class="py-2.5 px-3 ${c.align} cursor-pointer hover:text-amber-300 transition whitespace-nowrap ${active ? 'text-amber-300' : ''}">${c.label}<span class="text-[10px] opacity-75">${arrow}</span></th>`;
+  }).join('') + `<th class="py-2.5 px-3 text-center">İşlem</th>`;
+
+  if (!pf.positions.length) {
+    tbody.innerHTML = `<tr><td colspan="8" class="py-8 px-4 text-center text-slate-400 text-sm">Bu portföyde henüz hisse yok. Sağ üstteki <b>Hisse Ekle (Alım)</b> butonuyla ilk alımını girebilirsin.</td></tr>`;
+    return;
+  }
+
+  const sorted = getSortedPositions(pf.positions);
+  tbody.innerHTML = sorted.map(pos => {
+    const c = calcPosition(pos);
+    const isSel = pos.id === pf.selectedPosId;
+    const isPos = c.pnl >= 0;
+    const dPct = toNum(pos.dailyChangePct);
+    const dBadge = dPct !== 0
+      ? `<span class="text-[10px] px-1.5 py-0.5 rounded tabular-nums font-medium ${dPct >= 0 ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300'}">${dPct >= 0 ? '+' : ''}${fmtNum(dPct, 2)}%</span>`
+      : '';
+    const ipoBadge = pos.bucket === 'ipo'
+      ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">Halka Arz</span>`
+      : '';
+    const manualTag = pos.priceSrc !== 'sheet'
+      ? `<span class="ml-1 text-[9px] px-1 py-0.5 rounded bg-slate-700/70 text-slate-300 align-middle" title="Elle girilen veya Sheets'te eşleşmeyen fiyat">elle</span>`
+      : '';
+
+    return `
+      <tr onclick="selectPosition('${pos.id}')" class="cursor-pointer transition ${isSel ? 'bg-amber-500/10 hover:bg-amber-500/15' : 'hover:bg-slate-800/50'}">
+        <td class="py-2.5 px-3 font-bold text-white whitespace-nowrap">
+          <div class="flex items-center gap-1.5">
+            <span class="w-1.5 h-5 rounded-full ${isSel ? 'bg-amber-400' : 'bg-transparent'}"></span>
+            <span>${escapeHtml(pos.ticker)}</span>
+            ${ipoBadge}
+            ${dBadge}
+            ${c.pendingCount > 0 ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">${c.pendingCount} emir</span>` : ''}
+          </div>
+        </td>
+        <td class="py-2.5 px-3 text-right tabular-nums text-slate-200 whitespace-nowrap">${fmtNum(c.lots, 0)}</td>
+        <td class="py-2.5 px-3 text-right tabular-nums text-slate-300 whitespace-nowrap">${fmtTL(c.avgCost)}</td>
+        <td onclick="event.stopPropagation();kervanEditPrice('${pos.id}')" title="Tıkla: güncel fiyatı elle gir" class="py-2.5 px-3 text-right tabular-nums font-semibold text-white hover:text-amber-300 whitespace-nowrap">${fmtTL(c.curPrice)}${manualTag}</td>
+        <td class="py-2.5 px-3 text-right tabular-nums text-slate-300 whitespace-nowrap">${fmtTL(c.totalCost)}</td>
+        <td class="py-2.5 px-3 text-right tabular-nums font-semibold text-white whitespace-nowrap">${fmtTL(c.marketVal)}</td>
+        <td class="py-2.5 px-3 text-right tabular-nums font-bold whitespace-nowrap ${isPos ? 'text-emerald-400' : 'text-rose-400'}">
+          ${isPos ? '+' : ''}${fmtTL(c.pnl)} <span class="text-xs font-medium">(${isPos ? '+' : ''}${fmtNum(c.pnlPct, 1)}%)</span>
+        </td>
+        <td class="py-2.5 px-3 text-center whitespace-nowrap" onclick="event.stopPropagation()">
+          <button type="button" onclick="openEditPositionModal('${pos.id}')" title="Düzenle (kod, lot, maliyet)" class="p-1.5 rounded-lg text-xs text-slate-400 hover:text-sky-300 hover:bg-slate-800 mr-0.5"><i class="fa-solid fa-pen"></i></button>
+          <button type="button" onclick="kervanAskBucket('${pos.id}')" title="Türü değiştir (Rutin ⇄ Halka Arz)" class="p-1.5 rounded-lg text-xs hover:bg-slate-800 mr-1 ${pos.bucket === 'ipo' ? 'text-amber-300' : 'text-slate-400'}"><i class="fa-solid fa-rocket"></i></button>
+          <button type="button" onclick="openSellModal('${pos.id}')" class="px-2 py-1 rounded-lg text-xs font-semibold bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 transition">SAT</button>
+          <button type="button" onclick="confirmDeletePosition('${pos.id}')" class="p-1.5 rounded-lg text-xs text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition ml-0.5" title="Sil"><i class="fa-solid fa-trash"></i></button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function selectPosition(posId) {
+  const pf = getActivePortfolio();
+  pf.selectedPosId = posId;
+  safeSet(STORAGE_KEY, JSON.stringify(state));
+  renderPortfolioTable();
+  renderDetailPanel();
+}
+
+// ==================== DETAY PANELİ, EMİR PLANI & 2027 PLAN ====================
+function setTargetSide(side) {
+  targetFormSide = side === 'SELL' ? 'SELL' : 'BUY';
+  renderDetailPanel();
+}
+
+function updateTargetSimPreview(posId) {
+  const pf = getActivePortfolio();
+  const pos = pf.positions.find(p => p.id === posId);
+  const box = document.getElementById('targetSimBox');
+  if (!pos || !box) return;
+  const price = toNum(document.getElementById('newTargetPrice')?.value);
+  const lots = toNum(document.getElementById('newTargetLots')?.value);
+  if (price <= 0 || lots <= 0) {
+    box.innerHTML = '<span class="text-slate-400">Fiyat ve lot girdiğinde yeni maliyet / tahmini kâr önizlemesi burada görünür.</span>';
+    return;
+  }
+
+  const c = calcPosition(pos);
+  const total = price * lots;
+  if (targetFormSide === 'BUY') {
+    const newLots = c.lots + lots;
+    const newAvg = newLots > 0 ? (c.totalCost + total) / newLots : price;
+    const avgDiff = c.avgCost > 0 ? ((newAvg - c.avgCost) / c.avgCost) * 100 : 0;
+    box.innerHTML = `
+      <span class="text-emerald-300 font-semibold">ALIM Simülasyonu:</span>
+      <span>Tutar: <strong class="text-white tabular-nums">${fmtTL(total)}</strong></span>
+      <span>• Yeni Ort.: <strong class="text-amber-300 tabular-nums">${fmtTL(newAvg)}</strong> (${avgDiff >= 0 ? '+' : ''}${fmtNum(avgDiff, 2)}%)</span>
+      <span>• Toplam Lot: <strong class="text-white tabular-nums">${fmtNum(newLots, 0)}</strong></span>
+    `;
+  } else {
+    const estPnl = (price - c.avgCost) * lots;
+    const estPct = c.avgCost > 0 ? ((price - c.avgCost) / c.avgCost) * 100 : 0;
+    const gain = estPnl >= 0;
+    box.innerHTML = `
+      <span class="text-rose-300 font-semibold">SATIŞ Simülasyonu:</span>
+      <span>Nakit Girişi: <strong class="text-white tabular-nums">${fmtTL(total)}</strong></span>
+      <span>• Tahmini K/Z: <strong class="${gain ? 'text-emerald-400' : 'text-rose-400'} tabular-nums">${gain ? '+' : ''}${fmtTL(estPnl)} (${gain ? '+' : ''}${fmtNum(estPct, 1)}%)</strong></span>
+    `;
+  }
+}
+
+function buildTargetsModuleHtml(pos) {
+  const c = calcPosition(pos);
+  const targets = pos.targets || [];
+  const rowsHtml = targets.length ? targets.map(t => {
+    const isBuy = t.side === 'BUY';
+    const isExec = t.status === 'EXECUTED';
+    const total = toNum(t.price) * toNum(t.lots);
+    const diffPct = c.curPrice > 0 && t.price > 0 ? ((t.price - c.curPrice) / c.curPrice) * 100 : null;
+    const reached = !isExec && c.curPrice > 0 && t.price > 0 && (isBuy ? c.curPrice <= t.price : c.curPrice >= t.price);
+
+    return `
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-xl border ${
+        isExec
+          ? 'bg-slate-900/50 border-slate-800 opacity-85'
+          : (reached ? 'bg-amber-500/10 border-amber-500/50' : 'bg-slate-900/80 border-borderline')
+      }">
+        <div class="space-y-1">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-[11px] px-2 py-0.5 rounded-md font-bold ${isBuy ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}">${isBuy ? 'ALIM' : 'SATIŞ'}</span>
+            <span class="text-xs font-bold text-white tabular-nums">${fmtTL(t.price)}</span>
+            <span class="text-xs text-slate-300 tabular-nums">${fmtNum(t.lots, 0)} lot (${fmtTL(total)})</span>
+            ${isExec
+              ? `<span class="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-semibold"><i class="fa-solid fa-check mr-1"></i>GERÇEKLEŞTİ • ${fmtDateTR(t.executedAt)}</span>`
+              : `<span class="text-[11px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 font-semibold">BEKLİYOR</span>`
+            }
+            ${reached ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500 text-slate-950 font-bold">Hedefe Geldi!</span>' : ''}
+          </div>
+          <div class="text-[11px] text-slate-400 flex flex-wrap gap-3">
+            ${diffPct !== null && !isExec ? `<span>Güncel Fiyata Fark: <strong class="text-slate-200 tabular-nums">${diffPct >= 0 ? '+' : ''}${fmtNum(diffPct, 1)}%</strong></span>` : ''}
+            ${t.note ? `<span>Not: <span class="text-slate-300">${escapeHtml(t.note)}</span></span>` : ''}
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5 self-end sm:self-center">
+          ${isExec
+            ? `<button type="button" onclick="undoOrderTarget('${pos.id}', '${t.id}')" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 transition">Geri Al</button>`
+            : `<button type="button" onclick="executeOrderTarget('${pos.id}', '${t.id}')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold ${isBuy ? 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border-emerald-500/40' : 'bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border-rose-500/40'} border transition"><i class="fa-solid fa-check mr-1"></i>Gerçekleşti</button>`
+          }
+          <button type="button" onclick="deleteOrderTarget('${pos.id}', '${t.id}')" class="p-1.5 rounded-lg text-xs text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition" title="Hedefi Sil"><i class="fa-solid fa-trash"></i></button>
+        </div>
+      </div>
+    `;
+  }).join('') : `<div class="text-xs text-slate-500 text-center py-4 bg-slate-900/40 rounded-xl border border-dashed border-borderline">Bu hisse için henüz ALIM veya SATIŞ hedefi eklenmemiş.</div>`;
+
+  return `
+    <div class="bg-slate-900/50 border border-borderline rounded-2xl p-3.5 sm:p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="text-xs sm:text-sm font-semibold text-white flex items-center gap-2">
+          <i class="fa-solid fa-crosshairs text-amber-400"></i>
+          <span>${escapeHtml(pos.ticker)} — Alım &amp; Satış Emir Planı</span>
+        </div>
+        <div class="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-borderline text-xs">
+          <button type="button" onclick="setTargetSide('BUY')" class="px-3 py-1 rounded-lg font-semibold transition ${targetFormSide === 'BUY' ? 'bg-emerald-500 text-slate-950' : 'text-slate-400 hover:text-white'}">ALIM Hedefi</button>
+          <button type="button" onclick="setTargetSide('SELL')" class="px-3 py-1 rounded-lg font-semibold transition ${targetFormSide === 'SELL' ? 'bg-rose-500 text-white' : 'text-slate-400 hover:text-white'}">SATIŞ Hedefi</button>
+        </div>
+      </div>
+
+      <form onsubmit="submitAddOrderTarget(event, '${pos.id}')" class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+        <input id="newTargetPrice" type="text" inputmode="decimal" required placeholder="Hedef Fiyat ₺" oninput="updateTargetSimPreview('${pos.id}')"
+          class="sm:col-span-3 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white tabular-nums focus:outline-none focus:border-amber-400">
+        <input id="newTargetLots" type="number" step="1" min="1" required placeholder="Lot Adedi" oninput="updateTargetSimPreview('${pos.id}')"
+          class="sm:col-span-2 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white tabular-nums focus:outline-none focus:border-amber-400">
+        <input id="newTargetNote" type="text" placeholder="Not (Örn: Destek alımı / İlk direnç satış)"
+          class="sm:col-span-5 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400">
+        <button type="submit" class="sm:col-span-2 py-2 rounded-xl text-xs font-bold transition ${targetFormSide === 'BUY' ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950' : 'bg-rose-500 hover:bg-rose-400 text-white'}">
+          + Hedef Ekle
+        </button>
+      </form>
+
+      <div id="targetSimBox" class="text-[11px] text-slate-300 bg-slate-950/70 border border-borderline/70 rounded-xl px-3 py-2 flex flex-wrap gap-2">
+        <span class="text-slate-400">Fiyat ve lot girdiğinde yeni maliyet / tahmini kâr önizlemesi burada görünür.</span>
+      </div>
+
+      <div class="space-y-2">${rowsHtml}</div>
+    </div>
+  `;
+}
+
+function buildMonthly2027Html(pf, pos) {
+  const toggleBtn = `<button type="button" onclick="kervanAskBucket('${pos.id}')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700">${pos.bucket === 'ipo' ? 'Uzun Vadeye Al' : 'Halka Arz Grubuna Al'}</button>`;
+
+  if (pos.bucket === 'ipo') {
+    return `
+      <div class="bg-slate-900/50 border border-amber-500/30 rounded-2xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-2">
+        <div class="text-xs sm:text-sm text-amber-200">
+          <i class="fa-solid fa-rocket mr-1.5"></i>
+          <strong>${escapeHtml(pos.ticker)}</strong> Halka Arz grubunda: aylık düzenli alım bütçesine ve uzun vade grafiğine dahil edilmez; portföy değerine ve kasaya yansır.
+        </div>
+        ${toggleBtn}
+      </div>
+    `;
+  }
+
+  const core = kervanCore(pf);
+  const perStock = core.length > 0 ? toNum(pf.monthlyBudget) / core.length : toNum(pf.monthlyBudget);
+  let remLots = 0, remCost = 0, doneCount = 0;
+
+  const cards = MONTHS_2027.map(m => {
+    const c = (pos.monthlyPlan && pos.monthlyPlan[m.key]) || { price: 0, lots: 0 };
+    const price = toNum(c.price);
+    const lots = toNum(c.lots);
+
+    if (m.key === 'base') {
+      return `
+        <div class="bg-slate-900/80 border border-amber-500/30 rounded-xl p-2.5 space-y-1.5">
+          <div class="text-[11px] font-bold text-amber-300">Başlangıç (Alınmış)</div>
+          <div class="grid grid-cols-2 gap-1.5">
+            <input type="text" inputmode="decimal" value="${price || ''}" placeholder="Fiyat" onchange="updateMonthEntry('${pos.id}', 'base', 'price', this.value)" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-[11px] text-white tabular-nums">
+            <input type="number" step="1" value="${lots || ''}" placeholder="Lot" onchange="updateMonthEntry('${pos.id}', 'base', 'lots', this.value)" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-[11px] text-white tabular-nums">
+          </div>
+          <div class="text-[10px] text-slate-400 text-right tabular-nums">${fmtTL(price * lots)}</div>
+        </div>
+      `;
+    }
+
+    const filled = price > 0 && lots > 0;
+    const eff = kervanEffLots(c);
+    const ded = toNum(c.ded);
+    let border = 'border-borderline', btn = '', foot = '', dis = '';
+
+    if (c.done) {
+      doneCount++;
+      border = 'border-emerald-500/50';
+      dis = 'disabled';
+      btn = `<button type="button" onclick="kervanUndoMonth('${pos.id}', '${m.key}')" class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 font-semibold">Geri Al</button>`;
+      foot = `<span class="text-emerald-300 font-semibold">ALINDI ✓ ${fmtDateTR(c.doneAt)}</span> • ${fmtTL(price * toNum(c.boughtLots || lots))}`;
+    } else if (!filled) {
+      btn = `<button type="button" onclick="autoFillMonth('${pos.id}', '${m.key}')" class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/30 text-emerald-300 font-semibold">Doldur</button>`;
+      foot = fmtTL(0);
+    } else if (eff <= 0) {
+      border = 'border-sky-500/40';
+      foot = '<span class="text-sky-300 font-semibold">Karşılandı</span> (diğer alımlarla)';
+    } else {
+      remLots += eff;
+      remCost += eff * price;
+      border = 'border-amber-500/30';
+      btn = `<button type="button" onclick="kervanBuyMonth('${pos.id}', '${m.key}')" class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold">Alındı</button>`;
+      foot = `${fmtTL(eff * price)}${ded > 0 ? ` <span class="text-sky-300">(−${ded} lot düşüldü)</span>` : ''}`;
+    }
+
+    return `
+      <div class="bg-slate-900/80 border ${border} rounded-xl p-2.5 space-y-1.5">
+        <div class="flex items-center justify-between"><span class="text-[11px] font-bold text-slate-200">${m.label}</span>${btn}</div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <input type="text" inputmode="decimal" ${dis} value="${price || ''}" placeholder="Fiyat" onchange="updateMonthEntry('${pos.id}', '${m.key}', 'price', this.value)" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-[11px] text-white tabular-nums ${c.done ? 'opacity-60' : ''}">
+          <input type="number" step="1" ${dis} value="${lots || ''}" placeholder="Lot" onchange="updateMonthEntry('${pos.id}', '${m.key}', 'lots', this.value)" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-[11px] text-white tabular-nums ${c.done ? 'opacity-60' : ''}">
+        </div>
+        <div class="text-[10px] text-slate-400 text-right tabular-nums">${foot}</div>
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div class="bg-slate-900/50 border border-borderline rounded-2xl p-3.5 sm:p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="text-xs sm:text-sm font-semibold text-white flex items-center gap-2">
+          <i class="fa-solid fa-calendar-check text-emerald-400"></i>
+          <span>${escapeHtml(pos.ticker)} — 2027 Aylık Düzenli Alım Planı</span>
+        </div>
+        <div class="flex items-center gap-2.5 flex-wrap text-[11px] text-slate-400">
+          <span>Hisse başı aylık (${core.length} hisse): <strong class="text-emerald-300 tabular-nums">${fmtTL(perStock)}</strong></span>
+          <span>Kalan plan: <strong class="text-amber-300 tabular-nums">${fmtNum(remLots, 0)} lot • ${fmtTL(remCost)}</strong></span>
+          <span>Alınan ay: <strong class="text-white">${doneCount}</strong></span>
+          ${toggleBtn}
+        </div>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5">${cards}</div>
+    </div>
+  `;
+}
+
+function renderDetailPanel() {
+  const pf = getActivePortfolio();
+  const panel = document.getElementById('selectedDetailPanel');
+  const pos = pf.positions.find(p => p.id === pf.selectedPosId) || pf.positions[0];
+
+  if (!pos) {
+    panel.innerHTML = `<div class="text-center py-6 text-slate-400 text-sm">Detay görmek için yukarıdan bir hisse seç veya <b>Hisse Ekle (Alım)</b> ile yeni hisse ekle.</div>`;
+    return;
+  }
+
+  const c = calcPosition(pos);
+  const isPos = c.pnl >= 0;
+  const targetPct = c.curPrice > 0 && pos.targetSellPrice > 0 ? ((pos.targetSellPrice - c.curPrice) / c.curPrice) * 100 : null;
+  const stopPct = c.curPrice > 0 && pos.stopPrice > 0 ? ((pos.stopPrice - c.curPrice) / c.curPrice) * 100 : null;
+
+  panel.innerHTML = `
+    <div class="space-y-4">
+      <!-- Üst Bilgi & Hızlı Düzenleme -->
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-borderline pb-3">
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="px-3 py-1 rounded-xl bg-amber-500/15 border border-amber-500/40 text-base font-bold text-amber-300 tracking-wide">${escapeHtml(pos.ticker)}</span>
+          <span class="text-xs px-2.5 py-1 rounded-xl bg-slate-900 border border-borderline text-slate-300 tabular-nums">Adet: <strong class="text-white">${fmtNum(c.lots, 0)}</strong></span>
+          <span class="text-xs px-2.5 py-1 rounded-xl bg-slate-900 border border-borderline text-slate-300 tabular-nums">Ort.: <strong class="text-white">${fmtTL(c.avgCost)}</strong></span>
+          <span class="text-xs px-2.5 py-1 rounded-xl border tabular-nums font-semibold ${isPos ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400' : 'bg-rose-500/10 border-rose-500/30 text-rose-400'}">
+            K/Z: ${isPos ? '+' : ''}${fmtTL(c.pnl)} (${isPos ? '+' : ''}${fmtNum(c.pnlPct, 1)}%)
+          </span>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="flex items-center gap-1.5 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1">
+            <span class="text-[11px] text-slate-400">Güncel ₺</span>
+            <input type="text" inputmode="decimal" value="${pos.currentPrice || ''}" onchange="updatePosField('${pos.id}', 'currentPrice', this.value)"
+              class="w-16 bg-transparent text-xs sm:text-sm font-semibold text-white tabular-nums focus:outline-none text-right">
+          </div>
+          <div class="flex items-center gap-1.5 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1">
+            <span class="text-[11px] text-emerald-400/90">Hedef ₺</span>
+            <input type="text" inputmode="decimal" value="${pos.targetSellPrice || ''}" placeholder="0" onchange="updatePosField('${pos.id}', 'targetSellPrice', this.value)"
+              class="w-16 bg-transparent text-xs sm:text-sm font-semibold text-emerald-300 tabular-nums focus:outline-none text-right">
+            ${targetPct !== null ? `<span class="text-[10px] text-emerald-400">${targetPct >= 0 ? '+' : ''}${fmtNum(targetPct, 1)}%</span>` : ''}
+          </div>
+          <div class="flex items-center gap-1.5 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1">
+            <span class="text-[11px] text-rose-400/90">Stop ₺</span>
+            <input type="text" inputmode="decimal" value="${pos.stopPrice || ''}" placeholder="0" onchange="updatePosField('${pos.id}', 'stopPrice', this.value)"
+              class="w-16 bg-transparent text-xs sm:text-sm font-semibold text-rose-300 tabular-nums focus:outline-none text-right">
+            ${stopPct !== null ? `<span class="text-[10px] text-rose-400">${fmtNum(stopPct, 1)}%</span>` : ''}
+          </div>
+          <button type="button" onclick="openEditPositionModal('${pos.id}')" class="px-2.5 py-1.5 rounded-xl text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition" title="Kod / Lot / Ortalama Düzenle">
+            <i class="fa-solid fa-pen"></i>
+          </button>
+          <button type="button" onclick="kervanAskBucket('${pos.id}')" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition ${pos.bucket === 'ipo' ? 'bg-amber-500/15 text-amber-300 border-amber-500/40' : 'bg-slate-800 text-slate-200 border-slate-700'}" title="Türü değiştir">
+            <i class="fa-solid fa-rocket mr-1"></i>${pos.bucket === 'ipo' ? 'Halka Arz' : (pf.mode === 'trade' ? 'Trade' : 'Uzun Vade')} <i class="fa-solid fa-right-left ml-1 text-[10px]"></i>
+          </button>
+          <button type="button" onclick="openSellModal('${pos.id}')" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 transition">SAT</button>
+        </div>
+      </div>
+
+      <!-- Çift Yönlü ALIM / SATIŞ Emir Planı -->
+      ${buildTargetsModuleHtml(pos)}
+
+      <!-- Uzun Vade Portföylerde 2027 Aylık Plan -->
+      ${pf.mode === 'longterm' ? buildMonthly2027Html(pf, pos) : ''}
+
+      <!-- Strateji Notu -->
+      <div class="bg-slate-900/60 border border-borderline rounded-xl p-3">
+        <label class="block text-[11px] font-semibold text-slate-400 mb-1.5">${escapeHtml(pos.ticker)} Notu / Strateji</label>
+        <input type="text" value="${escapeAttr(pos.note || '')}" placeholder="Destek/direnç, bilanço veya kademe hatırlatması..."
+          onchange="updatePosField('${pos.id}', 'note', this.value)"
+          class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs sm:text-sm text-white focus:outline-none focus:border-amber-400">
+      </div>
+    </div>
+  `;
+}
+
+// ==================== EMİR PLANI & AYLIK PLAN İŞLEMLERİ ====================
+function kervanAllocPlan(pos, lots) {
+  const alloc = [];
+  let left = lots;
+  if (!pos.monthlyPlan) return alloc;
+  MONTHS_2027.forEach(m => {
+    if (m.key === 'base' || left <= 0) return;
+    const c = pos.monthlyPlan[m.key];
+    if (!c || c.done || toNum(c.price) <= 0 || toNum(c.lots) <= 0) return;
+    const eff = kervanEffLots(c);
+    if (eff <= 0) return;
+    const take = Math.min(left, eff);
+    c.ded = toNum(c.ded) + take;
+    alloc.push({ key: m.key, take });
+    left -= take;
+  });
+  return alloc;
+}
+
+function submitAddOrderTarget(e, posId) {
+  e.preventDefault();
+  const pf = getActivePortfolio();
+  const pos = pf.positions.find(p => p.id === posId);
+  if (!pos) return;
+  const price = toNum(document.getElementById('newTargetPrice').value);
+  const lots = Math.round(toNum(document.getElementById('newTargetLots').value));
+  const note = document.getElementById('newTargetNote').value.trim();
+  if (price <= 0 || lots <= 0) return;
+
+  pos.targets = pos.targets || [];
+  pos.targets.unshift({
+    id: 'ord_' + Date.now(),
+    side: targetFormSide,
+    price,
+    lots,
+    note,
+    status: 'PENDING',
+    executedAt: '',
+    planAlloc: []
+  });
+  saveState(true);
+  showToast(`${pos.ticker} için ${targetFormSide === 'BUY' ? 'ALIM' : 'SATIŞ'} hedefi eklendi.`, 'ok');
+}
+
+function executeOrderTarget(posId, orderId) {
+  const pf = getActivePortfolio();
+  const pos = pf.positions.find(p => p.id === posId);
+  if (!pos) return;
+  const ord = (pos.targets || []).find(t => t.id === orderId);
+  if (!ord || ord.status === 'EXECUTED') return;
+
+  const prevSnapshot = { lots: pos.lots, avgCost: pos.avgCost, cash: pf.cash };
+  const date = todayISO();
+  const txId = 'tx_' + Date.now();
+  const price = toNum(ord.price);
+  const lots = toNum(ord.lots);
+
+  if (ord.side === 'BUY') {
+    const oldCost = toNum(pos.lots) * toNum(pos.avgCost);
+    const addCost = price * lots;
+    const newLots = toNum(pos.lots) + lots;
+    pos.lots = newLots;
+    pos.avgCost = newLots > 0 ? (oldCost + addCost) / newLots : price;
+    pf.cash = toNum(pf.cash) - addCost;
+
+    state.transactions.push({
+      id: txId, date, portfolioId: pf.id, type: 'BUY', ticker: pos.ticker,
+      lots, price, total: addCost, pnl: 0, note: ord.note || 'Emir planından gerçekleşen alım'
+    });
+
+    if (pf.mode === 'longterm' && pos.bucket !== 'ipo') {
+      ord.planAlloc = kervanAllocPlan(pos, lots);
+    }
+  } else {
+    const sellLots = Math.min(lots, toNum(pos.lots));
+    if (sellLots <= 0) {
+      showToast('Satılacak yeterli lot yok.', 'warn');
+      return;
+    }
+    const proceeds = price * sellLots;
+    const pnl = (price - toNum(pos.avgCost)) * sellLots;
+    pos.lots = Math.max(0, toNum(pos.lots) - sellLots);
+    pf.cash = toNum(pf.cash) + proceeds;
+
+    state.transactions.push({
+      id: txId, date, portfolioId: pf.id, type: 'SELL', ticker: pos.ticker,
+      lots: sellLots, price, total: proceeds, pnl, note: ord.note || 'Emir planından gerçekleşen satış'
+    });
+  }
+
+  ord.status = 'EXECUTED';
+  ord.executedAt = date;
+  ord.txId = txId;
+  ord.prevSnapshot = prevSnapshot;
+  saveState();
+  const dedSum = (ord.planAlloc || []).reduce((a, x) => a + x.take, 0);
+  showToast(`${pos.ticker} emri gerçekleşti.${dedSum > 0 ? ` Aylık plandan ${dedSum} lot düşüldü.` : ''}`, 'ok');
+}
+
+function undoOrderTarget(posId, orderId) {
+  const pf = getActivePortfolio();
+  const pos = pf.positions.find(p => p.id === posId);
+  if (!pos) return;
+  const ord = (pos.targets || []).find(t => t.id === orderId);
+  if (!ord || ord.status !== 'EXECUTED') return;
+
+  if (ord.prevSnapshot) {
+    pos.lots = toNum(ord.prevSnapshot.lots);
+    pos.avgCost = toNum(ord.prevSnapshot.avgCost);
+    pf.cash = toNum(ord.prevSnapshot.cash);
+  }
+  if (Array.isArray(ord.planAlloc) && ord.planAlloc.length) {
+    ord.planAlloc.forEach(a => {
+      const c = pos.monthlyPlan && pos.monthlyPlan[a.key];
+      if (c) c.ded = Math.max(0, toNum(c.ded) - a.take);
+    });
+    ord.planAlloc = [];
+  }
+  if (ord.txId) {
+    state.transactions = state.transactions.filter(tx => tx.id !== ord.txId);
+  }
+  ord.status = 'PENDING';
+  ord.executedAt = '';
+  ord.txId = '';
+  ord.prevSnapshot = null;
+  saveState();
+  showToast('Emir tekrar BEKLİYOR durumuna alındı.', 'warn');
+}
+
+function deleteOrderTarget(posId, orderId) {
+  const pf = getActivePortfolio();
+  const pos = pf.positions.find(p => p.id === posId);
+  if (!pos) return;
+  pos.targets = (pos.targets || []).filter(t => t.id !== orderId);
+  saveState(true);
+}
+
+function updateMonthEntry(posId, monthKey, field, val) {
+  const pf = getActivePortfolio();
+  const pos = pf.positions.find(p => p.id === posId);
+  if (!pos) return;
+  if (!pos.monthlyPlan) pos.monthlyPlan = makeMonthlyPlan();
+  const cur = pos.monthlyPlan[monthKey] || { price: 0, lots: 0, done: false, ded: 0 };
+
+  if (monthKey === 'base') {
+    const oldLots = toNum(cur.lots);
+    const oldCost = toNum(cur.price) * oldLots;
+    cur[field] = toNum(val);
+    pos.monthlyPlan.base = cur;
+    const newLots = toNum(cur.lots);
+    const newCost = toNum(cur.price) * newLots;
+
+    const deltaLots = newLots - oldLots;
+    const totalLots = Math.max(0, toNum(pos.lots) + deltaLots);
+    const totalCost = Math.max(0, toNum(pos.lots) * toNum(pos.avgCost) - oldCost + newCost);
+    pos.lots = totalLots;
+    pos.avgCost = totalLots > 0 ? totalCost / totalLots : 0;
+    saveState();
+    return;
+  }
+
+  if (cur.done) {
+    showToast('Bu ay alındı; değiştirmek için önce "Geri Al".', 'warn');
+    renderAll();
+    return;
+  }
+  cur[field] = toNum(val);
+  pos.monthlyPlan[monthKey] = cur;
+  saveState(true);
+}
+
+function kervanFillOne(pf, pos, monthKey, share) {
+  if (pos.bucket === 'ipo') return { status: 'skipped', total: 0 };
+  const cur = pos.monthlyPlan && pos.monthlyPlan[monthKey];
+  if (cur && toNum(cur.price) > 0 && toNum(cur.lots) > 0) return { status: 'skipped', total: 0 };
+  const price = toNum(pos.currentPrice) || toNum(pos.avgCost);
+  if (price <= 0) return { status: 'noprice', total: 0 };
+  const lots = Math.max(1, Math.floor(share / price));
+  if (!pos.monthlyPlan) pos.monthlyPlan = makeMonthlyPlan();
+  pos.monthlyPlan[monthKey] = { price, lots, done: false, ded: 0, doneAt: '', txId: '', boughtLots: 0 };
+  return { status: 'done', total: price * lots };
+}
+
+function kervanDistribute(pf, monthKey) {
+  const core = kervanCore(pf);
+  const share = core.length > 0 ? toNum(pf.monthlyBudget) / core.length : 0;
+  const r = { done: 0, skipped: 0, noprice: 0, total: 0 };
+  core.forEach(pos => {
+    const x = kervanFillOne(pf, pos, monthKey, share);
+    r[x.status]++;
+    r.total += x.total;
+  });
+  return r;
+}
+
+function autoFillMonth(posId, monthKey) {
+  const pf = getActivePortfolio();
+  const pos = pf.positions.find(p => p.id === posId);
+  if (!pos) return;
+  const core = kervanCore(pf);
+  const share = core.length > 0 ? toNum(pf.monthlyBudget) / core.length : 0;
+  const x = kervanFillOne(pf, pos, monthKey, share);
+  if (x.status === 'skipped') { showToast('Bu ay zaten dolu.', 'warn'); return; }
+  if (x.status === 'noprice') { showToast('Önce hissenin güncel fiyatını gir veya çek.', 'warn'); return; }
+  saveState(true);
+  showToast(`${pos.ticker}: ${monthKey} planı yazıldı (${fmtTL(x.total)}).`, 'ok');
+}
+
+function distributeSelected() {
+  const pf = getActivePortfolio();
+  const core = kervanCore(pf);
+  if (!core.length) { showToast('Planlanacak rutin uzun vade hissesi yok.', 'warn'); return; }
+  const label = (MONTHS_2027.find(m => m.key === kervanDistMonth) || {}).label || kervanDistMonth;
+  const r = kervanDistribute(pf, kervanDistMonth);
+  saveState(true);
+  showToast(`${label}: ${r.done} rutin hisseye plan yazıldı (${fmtTL(r.total)})` +
+    (r.skipped ? `, ${r.skipped} zaten doluydu` : '') + (r.noprice ? `, ${r.noprice} hissede fiyat yok` : ''), r.done ? 'ok' : 'warn');
+}
+
+function distributeAllEmpty() {
+  const pf = getActivePortfolio();
+  const core = kervanCore(pf);
+  if (!core.length) { showToast('Planlanacak rutin uzun vade hissesi yok.', 'warn'); return; }
+  if (!confirm(`Boş olan tüm 2027 ayları için yalnızca ${core.length} rutin hisseye plan yazılacak (halka arzlar hariç).\n\nDevam edilsin mi?`)) return;
+  let done = 0, total = 0;
+  MONTHS_2027.filter(m => m.key !== 'base').forEach(m => {
+    const r = kervanDistribute(pf, m.key);
+    done += r.done;
+    total += r.total;
+  });
+  saveState(true);
+  showToast(`${done} aylık plan yazıldı (toplam ${fmtTL(total)}).`, done ? 'ok' : 'warn');
+}
+
+function kervanBuyMonth(posId, key) {
+  const pf = getActivePortfolio();
+  const pos = pf.positions.find(p => p.id === posId);
+  if (!pos) return;
+  const c = pos.monthlyPlan && pos.monthlyPlan[key];
+  if (!c || c.done) return;
+  const lots = kervanEffLots(c);
+  if (lots <= 0 || toNum(c.price) <= 0) { showToast('Bu ay için alınacak lot yok.', 'warn'); return; }
+  const ans = prompt(`${pos.ticker} — ${key}: ${lots} lot\nGerçekleşen alış fiyatı (₺):`, String(c.price));
+  if (ans === null) return;
+  const price = toNum(ans);
+  if (price <= 0) { showToast('Geçerli bir fiyat gir.', 'warn'); return; }
+
+  const total = price * lots;
+  const curLots = toNum(pos.lots);
+  const newLots = curLots + lots;
+  pos.avgCost = (curLots * toNum(pos.avgCost) + total) / newLots;
+  pos.lots = newLots;
+  pf.cash = toNum(pf.cash) - total;
+
+  const txId = 'tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+  state.transactions.push({
+    id: txId, date: todayISO(), portfolioId: pf.id, type: 'BUY',
+    ticker: pos.ticker, lots, price, total, pnl: 0, note: `${key} düzenli alımı`
+  });
+  c.price = price;
+  c.done = true;
+  c.doneAt = todayISO();
+  c.txId = txId;
+  c.boughtLots = lots;
+  saveState();
+  showToast(`${pos.ticker}: ${lots} lot alındı (${fmtTL(total)}).`, 'ok');
+}
+
+function kervanUndoMonth(posId, key) {
+  const pf = getActivePortfolio();
+  const pos = pf.positions.find(p => p.id === posId);
+  if (!pos) return;
+  const c = pos.monthlyPlan && pos.monthlyPlan[key];
+  if (!c || !c.done) return;
+  const tx = c.txId ? state.transactions.find(t => t.id === c.txId) : null;
+  const lots = tx ? toNum(tx.lots) : (toNum(c.boughtLots) || toNum(c.lots));
+  const price = tx ? toNum(tx.price) : toNum(c.price);
+  const total = lots * price;
+  const curLots = toNum(pos.lots);
+  if (lots > curLots) {
+    showToast('Bu alımın lotu pozisyonda kalmamış (sonradan satılmış). Geri alınamadı.', 'err');
+    return;
+  }
+  const newLots = curLots - lots;
+  if (newLots > 0) pos.avgCost = Math.max(0, curLots * toNum(pos.avgCost) - total) / newLots;
+  pos.lots = newLots;
+  pf.cash = toNum(pf.cash) + total;
+  if (c.txId) state.transactions = state.transactions.filter(t => t.id !== c.txId);
+  c.done = false;
+  c.txId = '';
+  c.doneAt = '';
+  c.boughtLots = 0;
+  saveState();
+  showToast('Aylık alım geri alındı; plana döndü.', 'warn');
+}
+
+function updatePosField(posId, field, val) {
+  const pf = getActivePortfolio();
+  const pos = pf.positions.find(p => p.id === posId);
+  if (!pos) return;
+  if (field === 'note') {
+    pos.note = String(val || '');
+  } else {
+    pos[field] = toNum(val);
+    if (field === 'currentPrice') {
+      pos.priceSrc = 'manual';
+      pos.priceAt = todayISO();
+    }
+  }
+  saveState();
+}
+
+function kervanEditPrice(posId) {
+  const pf = getActivePortfolio();
+  const pos = pf.positions.find(p => p.id === posId);
+  if (!pos) return;
+  const a = prompt(`${pos.ticker} güncel fiyat (₺):`, String(pos.currentPrice || ''));
+  if (a === null) return;
+  const v = toNum(a);
+  if (v <= 0) { showToast('Geçerli bir fiyat gir.', 'warn'); return; }
+  pos.currentPrice = v;
+  pos.priceSrc = 'manual';
+  pos.priceAt = todayISO();
+  pos.dailyChangePct = 0;
+  saveState();
+  showToast(`${pos.ticker} fiyatı ${fmtTL(v)} olarak güncellendi.`, 'ok');
+}
+
+function kervanAskBucket(posId) {
+  const pf = getActivePortfolio();
+  const pos = pf.positions.find(p => p.id === posId);
+  if (!pos) return;
+  const toIpo = pos.bucket !== 'ipo';
+  const msg = toIpo
+    ? `${pos.ticker} Halka Arz grubuna alınsın mı?\n\n• Aylık düzenli alım bütçesine dahil edilmez\n• Grafiklere (pasta, K/Z, büyüme) girmez\n• Portföy değerine ve kasaya yansımaya devam eder`
+    : `${pos.ticker} normal rutin hisse grubuna döndürülsün mü?\n\n• Aylık düzenli alım bütçesine ve grafiklere dahil olur`;
+  if (!confirm(msg)) return;
+  if (toIpo) {
+    pos.bucket = 'ipo';
+    kervanSyncIpoTickers(pf);
+  } else {
+    pos.bucket = 'core';
+    pf.ipoTickers = (pf.ipoTickers || []).filter(t => t !== pos.ticker);
+  }
+  saveState();
+  showToast(toIpo ? `${pos.ticker} Halka Arz grubuna alındı.` : `${pos.ticker} rutin hisse grubuna döndü.`, 'ok');
+}
+
+// ==================== SEKME 2: KASA, GEÇMİŞ & PARA AKIŞI ====================
+function setCashHistoryFilter(f) {
+  cashHistoryFilter = f;
+  renderCashAndLogs();
+}
+
+function kervanRunAutoDeposits(nowOverride) {
+  const now = nowOverride || new Date();
+  const today = todayISO();
+  let added = 0, total = 0;
+  state.portfolios.forEach(pf => {
+    if (pf.mode !== 'longterm' || toNum(pf.monthlyBudget) <= 0) return;
+    if (!Array.isArray(pf.cashFlows)) pf.cashFlows = [];
+    if (!pf.lastAutoDeposit) {
+      pf.lastAutoDeposit = now.getDate() >= 15
+        ? kervanMonthKey(now)
+        : kervanMonthKey(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+    }
+    const parts = pf.lastAutoDeposit.split('-').map(Number);
+    let y = parts[0], m = parts[1];
+    for (let guard = 0; guard < 36; guard++) {
+      m++;
+      if (m > 12) { m = 1; y++; }
+      const iso = `${y}-${String(m).padStart(2, '0')}-15`;
+      if (iso > today) break;
+      const amt = toNum(pf.monthlyBudget);
+      pf.cash = toNum(pf.cash) + amt;
+      pf.cashFlows.push({
+        id: 'cf_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        date: iso, type: 'IN', amount: amt,
+        note: `Aylık düzenli bütçe (${KERVAN_TR_MONTHS[m - 1]} ${y})`, auto: true
+      });
+      pf.lastAutoDeposit = `${y}-${String(m).padStart(2, '0')}`;
+      added++;
+      total += amt;
+    }
+  });
+  if (added) {
+    saveState(true);
+    showToast(`Aylık bütçe kasaya eklendi: ${added} ekleme, toplam ${fmtTL(total)}.`, 'ok');
+  }
+}
+
+function kervanOpenCashFlowModal(type) {
+  const pf = getActivePortfolio();
+  const isIn = type === 'IN';
+  const hint = pf.mode === 'longterm'
+    ? `<p class="text-[11px] text-slate-400">Her ayın 15'inde ${fmtTL(pf.monthlyBudget)} otomatik eklenir. Buradan ek giriş veya çıkış yapabilirsin.</p>`
+    : `<p class="text-[11px] text-slate-400">Trade portföyünde tutarı sen belirlersin; otomatik ekleme yoktur.</p>`;
+  openModal(`${pf.name} — ${isIn ? 'Para Girişi' : 'Para Çıkışı'}`, `
+    <form onsubmit="kervanSubmitCashFlow(event, '${type}')" class="space-y-3">
+      ${hint}
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Tutar ₺</label>
+          <input id="cfAmt" type="text" inputmode="decimal" required placeholder="0,00" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white tabular-nums">
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Tarih</label>
+          <input id="cfDate" type="date" value="${todayISO()}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+        </div>
+      </div>
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Açıklama (isteğe bağlı)</label>
+        <input id="cfNote" type="text" placeholder="${isIn ? 'Örn: Maaş, ek gelir' : 'Örn: Acil ihtiyaç, banka transferi'}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+      </div>
+      <button type="submit" class="w-full py-2.5 rounded-xl font-bold ${isIn ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950' : 'bg-rose-500 hover:bg-rose-400 text-white'}">${isIn ? 'Girişi Kaydet' : 'Çıkışı Kaydet'}</button>
+    </form>
+  `);
+}
+
+function kervanSubmitCashFlow(e, type) {
+  e.preventDefault();
+  const pf = getActivePortfolio();
+  const amount = toNum(document.getElementById('cfAmt').value);
+  const date = document.getElementById('cfDate').value || todayISO();
+  const note = document.getElementById('cfNote').value.trim();
+  if (amount <= 0) { showToast('Geçerli bir tutar gir.', 'warn'); return; }
+  if (!Array.isArray(pf.cashFlows)) pf.cashFlows = [];
+  pf.cashFlows.push({ id: 'cf_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), date, type, amount, note, auto: false });
+  pf.cash = toNum(pf.cash) + (type === 'IN' ? amount : -amount);
+  closeModal();
+  saveState();
+  showToast(`${type === 'IN' ? 'Para girişi' : 'Para çıkışı'} kaydedildi (${fmtTL(amount)}).`, 'ok');
+}
+
+function kervanDeleteCashFlow(id) {
+  const pf = getActivePortfolio();
+  const f = (pf.cashFlows || []).find(x => x.id === id);
+  if (!f) return;
+  if (!confirm(`${fmtTL(f.amount)} tutarlı ${f.type === 'IN' ? 'giriş' : 'çıkış'} kaydı silinsin mi?`)) return;
+  pf.cash = toNum(pf.cash) + (f.type === 'IN' ? -1 : 1) * toNum(f.amount);
+  pf.cashFlows = pf.cashFlows.filter(x => x.id !== id);
+  saveState();
+  showToast('Kayıt silindi, kasa düzeltildi.', 'warn');
+}
+
+function renderCashAndLogs() {
+  const pf = getActivePortfolio();
+  document.getElementById('cashSectionTitle').textContent = `${pf.name} — Nakit Kasa & Ek Varlıklar`;
+  document.getElementById('cashHistoryTitle').textContent = `${pf.name} — Temettü & Gerçekleşen İşlemler`;
+  document.getElementById('cashBoxAmount').textContent = fmtTL(pf.cash);
+
+  let extraSum = 0;
+  (pf.extraAssets || []).forEach(a => { extraSum += toNum(a.amount) * toNum(a.unitPrice); });
+  document.getElementById('extraAssetsTotalBadge').textContent = fmtTL(extraSum);
+
+  const extraEl = document.getElementById('extraAssetsList');
+  if (!pf.extraAssets.length) {
+    extraEl.innerHTML = `<div class="text-xs text-slate-500 py-2">Ek varlık kaydı bulunmuyor.</div>`;
+  } else {
+    extraEl.innerHTML = pf.extraAssets.map(a => {
+      const total = toNum(a.amount) * toNum(a.unitPrice);
+      return `
+        <div class="flex items-center justify-between bg-slate-900/60 border border-borderline/70 rounded-xl px-3 py-2 text-xs">
+          <div>
+            <div class="font-semibold text-white">${escapeHtml(a.name)} <span class="text-slate-400 font-normal">(${fmtNum(a.amount, 2)} x ${fmtTL(a.unitPrice)})</span></div>
+            ${a.note ? `<div class="text-[11px] text-slate-400">${escapeHtml(a.note)}</div>` : ''}
+          </div>
+          <div class="flex items-center gap-2.5">
+            <span class="font-bold text-amber-300 tabular-nums">${fmtTL(total)}</span>
+            <button type="button" onclick="deleteExtraAsset('${a.id}')" class="text-slate-400 hover:text-rose-400"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  const filterBar = document.getElementById('cashHistoryFilterBar');
+  const filters = [
+    { id: 'ALL', label: 'Tümü' },
+    { id: 'BUY', label: 'Alım' },
+    { id: 'SELL', label: 'Satış' },
+    { id: 'DIVIDEND', label: 'Temettü' }
+  ];
+  filterBar.innerHTML = filters.map(f => `
+    <button type="button" onclick="setCashHistoryFilter('${f.id}')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
+      cashHistoryFilter === f.id ? 'bg-amber-500/20 text-amber-300 border-amber-500/40' : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
+    }">${f.label}</button>
+  `).join('');
+
+  const listEl = document.getElementById('cashHistoryList');
+  const items = state.transactions
+    .filter(tx => tx.portfolioId === pf.id && (cashHistoryFilter === 'ALL' || tx.type === cashHistoryFilter))
+    .slice().reverse();
+
+  if (!items.length) {
+    listEl.innerHTML = `<div class="text-xs text-slate-500 py-4 text-center">Bu filtrede işlem kaydı bulunmuyor.</div>`;
+  } else {
+    listEl.innerHTML = items.map(tx => {
+      const badge = tx.type === 'BUY'
+        ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-semibold">ALIM</span>'
+        : tx.type === 'SELL'
+          ? '<span class="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 font-semibold">SATIŞ</span>'
+          : '<span class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 font-semibold">TEMETTÜ</span>';
+      const rightText = tx.type === 'SELL'
+        ? `<span class="font-bold tabular-nums ${toNum(tx.pnl) >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${toNum(tx.pnl) >= 0 ? '+' : ''}${fmtTL(tx.pnl)}</span>`
+        : tx.type === 'DIVIDEND'
+          ? `<span class="font-bold text-emerald-400 tabular-nums">+${fmtTL(tx.total)}</span>`
+          : `<span class="font-semibold text-slate-200 tabular-nums">${fmtTL(tx.total)}</span>`;
+
+      return `
+        <div class="flex items-center justify-between gap-2 bg-slate-900/70 border border-borderline/70 rounded-xl px-3 py-2 text-xs">
+          <div class="space-y-0.5">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              ${badge}
+              <strong class="text-white">${escapeHtml(tx.ticker)}</strong>
+              ${tx.type !== 'DIVIDEND' ? `<span class="text-slate-400 tabular-nums">${fmtNum(tx.lots, 0)} lot @ ${fmtTL(tx.price)}</span>` : ''}
+              <span class="text-[11px] text-slate-500">${fmtDateTR(tx.date)}</span>
+            </div>
+            ${tx.note ? `<div class="text-[11px] text-slate-400">${escapeHtml(tx.note)}</div>` : ''}
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            ${rightText}
+            <button type="button" onclick="openEditTransactionModal('${tx.id}')" class="p-1 text-slate-400 hover:text-sky-300" title="Düzenle"><i class="fa-solid fa-pen text-[11px]"></i></button>
+            <button type="button" onclick="deleteTransaction('${tx.id}')" class="p-1 text-slate-400 hover:text-rose-400" title="Sil"><i class="fa-solid fa-trash text-[11px]"></i></button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  // Para Giriş / Çıkış Kartı
+  const cfCard = document.getElementById('cashFlowCard');
+  const flows = (pf.cashFlows || []).slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  let totIn = 0, totOut = 0;
+  flows.forEach(f => { if (f.type === 'IN') totIn += toNum(f.amount); else totOut += toNum(f.amount); });
+  const autoInfo = pf.mode === 'longterm'
+    ? `<span class="text-[11px] text-slate-400">Otomatik: her ayın 15'i • <strong class="text-emerald-300 tabular-nums">${fmtTL(pf.monthlyBudget)}</strong>${pf.lastAutoDeposit ? ` • son: ${escapeHtml(pf.lastAutoDeposit)}` : ''}</span>`
+    : `<span class="text-[11px] text-slate-400">Trade: tutarı sen belirlersin</span>`;
+
+  const flowRows = flows.length ? flows.map(f => `
+    <div class="flex items-center justify-between gap-2 bg-slate-900/70 border border-borderline/70 rounded-xl px-3 py-2 text-xs">
+      <div class="space-y-0.5 min-w-0">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <span class="px-1.5 py-0.5 rounded font-semibold ${f.type === 'IN' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300'}">${f.type === 'IN' ? 'GİRİŞ' : 'ÇIKIŞ'}</span>
+          ${f.auto ? '<span class="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 text-[10px]">OTOMATİK</span>' : ''}
+          <span class="text-[11px] text-slate-500">${fmtDateTR(f.date)}</span>
+        </div>
+        <div class="text-[11px] text-slate-400 truncate">${f.note ? escapeHtml(f.note) : '<span class="text-slate-600">Açıklama yok</span>'}</div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <span class="font-bold tabular-nums ${f.type === 'IN' ? 'text-emerald-400' : 'text-rose-400'}">${f.type === 'IN' ? '+' : '−'}${fmtTL(f.amount)}</span>
+        <button type="button" onclick="kervanDeleteCashFlow('${f.id}')" class="p-1 text-slate-400 hover:text-rose-400" title="Sil"><i class="fa-solid fa-trash text-[11px]"></i></button>
+      </div>
+    </div>
+  `).join('') : '<div class="text-xs text-slate-500 py-3 text-center">Henüz para giriş / çıkış kaydı yok.</div>';
+
+  cfCard.innerHTML = `
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h3 class="text-sm sm:text-base font-semibold text-white">${escapeHtml(pf.name)} — Para Giriş / Çıkış</h3>
+        ${autoInfo}
+      </div>
+      <div class="flex items-center gap-2">
+        <button type="button" onclick="kervanOpenCashFlowModal('IN')" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35"><i class="fa-solid fa-arrow-down mr-1"></i>Para Girişi</button>
+        <button type="button" onclick="kervanOpenCashFlowModal('OUT')" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/35"><i class="fa-solid fa-arrow-up mr-1"></i>Para Çıkışı</button>
+      </div>
+    </div>
+    <div class="grid grid-cols-3 gap-2 text-xs">
+      <div class="bg-slate-900/70 border border-borderline/70 rounded-xl px-3 py-2"><div class="text-slate-400">Toplam Giriş</div><div class="font-bold text-emerald-400 tabular-nums">${fmtTL(totIn)}</div></div>
+      <div class="bg-slate-900/70 border border-borderline/70 rounded-xl px-3 py-2"><div class="text-slate-400">Toplam Çıkış</div><div class="font-bold text-rose-400 tabular-nums">${fmtTL(totOut)}</div></div>
+      <div class="bg-slate-900/70 border border-borderline/70 rounded-xl px-3 py-2"><div class="text-slate-400">Net Akış</div><div class="font-bold tabular-nums ${totIn - totOut >= 0 ? 'text-emerald-300' : 'text-rose-300'}">${fmtTL(totIn - totOut)}</div></div>
+    </div>
+    <div class="space-y-2 max-h-[380px] overflow-y-auto pr-1">${flowRows}</div>
+  `;
+}
+
+// ==================== SEKME 3: GRAFİKLER, GÜN SONU Z-RAPORU & ARŞİV ====================
+function setChartScope(scope) {
+  chartScope = scope;
+  renderChartsTab();
+}
+
+function toggleSnapshotEditor() {
+  const box = document.getElementById('snapshotEditorBox');
+  box.classList.toggle('hidden');
+  const d = document.getElementById('snapDate');
+  if (d && !d.value) d.value = todayISO();
+}
+
+function submitManualSnapshot(e) {
+  e.preventDefault();
+  const date = document.getElementById('snapDate').value;
+  const value = toNum(document.getElementById('snapValue').value);
+  const cost = toNum(document.getElementById('snapCost').value);
+  if (!date || value <= 0) return;
+
+  const pf = getActivePortfolio();
+  let existing = state.snapshots.find(s => s.date === date);
+  if (!existing) {
+    existing = { date, value, cost, byPf: {} };
+    state.snapshots.push(existing);
+  }
+  if (chartScope === 'all') {
+    existing.value = value;
+    existing.cost = cost;
+  } else {
+    existing.byPf = existing.byPf || {};
+    existing.byPf[pf.id] = { value, cost };
+  }
+  state.snapshots.sort((a, b) => a.date.localeCompare(b.date));
+  safeSet(STORAGE_KEY, JSON.stringify(state));
+  document.getElementById('snapshotEditorBox').classList.add('hidden');
+  showToast(`${fmtDateTR(date)} tarihli gün sonu kaydı eklendi.`, 'ok');
+  renderChartsTab();
+}
+
+function deleteSnapshotDate(date) {
+  if (!confirm(`${fmtDateTR(date)} tarihli gün sonu Z-Raporu kaydı silinsin mi?`)) return;
+  state.snapshots = state.snapshots.filter(s => s.date !== date);
+  safeSet(STORAGE_KEY, JSON.stringify(state));
+  renderChartsTab();
+  showToast('Gün sonu kaydı silindi.', 'warn');
+}
+
+function kervanResetSnapshots() {
+  if (!confirm('Tüm gün sonu Z-Raporu geçmişi sıfırlansın mı?\n\nİşlemler, lotlar ve kasa DEĞİŞMEZ. Yalnızca geçmiş günlük kayıtlar temizlenir ve bugünün kaydı yeniden açılır.')) return;
+  state.snapshots = [];
+  upsertTodaySnapshotSilent();
+  safeSet(STORAGE_KEY, JSON.stringify(state));
+  renderChartsTab();
+  showToast('Gün sonu Z-Raporu geçmişi sıfırlandı.', 'warn');
+}
+
+function renderZReportTable() {
+  const pf = getActivePortfolio();
+  const titleEl = document.getElementById('zReportTitle');
+  const badgeEl = document.getElementById('zReportCountBadge');
+  const tbody = document.getElementById('zReportTableBody');
+  if (!tbody) return;
+
+  const scopeTitle = chartScope === 'all' ? 'Tüm 3 Portföy Toplamı' : pf.name;
+  if (titleEl) titleEl.textContent = `Gün Sonu Z-Raporu — ${scopeTitle}`;
+
+  // Kronolojik sıralı veriden günlük farkı hesapla, ekranda en yeni gün en üstte olsun
+  const asc = state.snapshots.slice().sort((a, b) => a.date.localeCompare(b.date));
+  const enriched = asc.map((s, idx) => {
+    const val = chartScope === 'all' ? toNum(s.value) : toNum(s.byPf?.[pf.id]?.value);
+    const cost = chartScope === 'all' ? toNum(s.cost) : toNum(s.byPf?.[pf.id]?.cost);
+    const prev = idx > 0 ? asc[idx - 1] : null;
+    const prevVal = prev
+      ? (chartScope === 'all' ? toNum(prev.value) : toNum(prev.byPf?.[pf.id]?.value))
+      : null;
+
+    const dailyDiff = prevVal !== null ? val - prevVal : 0;
+    const dailyPct = (prevVal !== null && prevVal > 0) ? (dailyDiff / prevVal) * 100 : 0;
+    const cumPnl = val - cost;
+    const cumPct = cost > 0 ? (cumPnl / cost) * 100 : 0;
+
+    return { date: s.date, val, cost, dailyDiff, dailyPct, hasPrev: prevVal !== null, cumPnl, cumPct };
+  }).reverse();
+
+  if (badgeEl) badgeEl.textContent = `${enriched.length} Gün`;
+
+  if (!enriched.length) {
+    tbody.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-slate-500">Henüz gün sonu Z-Raporu kaydı bulunmuyor.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = enriched.map(r => {
+    const isToday = r.date === todayISO();
+    const dPos = r.dailyDiff >= 0;
+    const cPos = r.cumPnl >= 0;
+
+    return `
+      <tr class="hover:bg-slate-800/40 ${isToday ? 'bg-amber-500/5' : ''}">
+        <td class="py-2.5 px-3 whitespace-nowrap font-medium text-slate-200">
+          <span>${fmtDateTR(r.date)}</span>
+          ${isToday ? '<span class="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-semibold">Bugün</span>' : ''}
+        </td>
+        <td class="py-2.5 px-3 text-right tabular-nums font-bold text-white whitespace-nowrap">${fmtTL(r.val)}</td>
+        <td class="py-2.5 px-3 text-right tabular-nums text-slate-300 whitespace-nowrap">${fmtTL(r.cost)}</td>
+        <td class="py-2.5 px-3 text-right tabular-nums font-semibold whitespace-nowrap ${!r.hasPrev ? 'text-slate-500' : (dPos ? 'text-emerald-400' : 'text-rose-400')}">
+          ${!r.hasPrev ? 'Başlangıç' : `${dPos ? '+' : ''}${fmtTL(r.dailyDiff)} (${dPos ? '+' : ''}${fmtNum(r.dailyPct, 2)}%)`}
+        </td>
+        <td class="py-2.5 px-3 text-right tabular-nums font-bold whitespace-nowrap ${cPos ? 'text-emerald-400' : 'text-rose-400'}">
+          ${cPos ? '+' : ''}${fmtTL(r.cumPnl)} <span class="text-[11px] font-medium">(${cPos ? '+' : ''}${fmtNum(r.cumPct, 2)}%)</span>
+        </td>
+        <td class="py-2.5 px-3 text-center whitespace-nowrap">
+          <button type="button" onclick="deleteSnapshotDate('${r.date}')" class="p-1 text-slate-500 hover:text-rose-400 transition" title="Bu günün kaydını sil">
+            <i class="fa-solid fa-trash text-[11px]"></i>
+          </button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function renderChartsTab() {
+  state.portfolios.forEach(pf => kervanSyncIpoTickers(pf));
+  const pf = getActivePortfolio();
+
+  const scopeBox = document.getElementById('chartScopeButtons');
+  scopeBox.innerHTML = [
+    { id: 'active', label: `Aktif (${pf.name})` },
+    { id: 'all', label: 'Tüm 3 Portföy' }
+  ].map(s => `
+    <button type="button" onclick="setChartScope('${s.id}')" class="px-3 py-1 rounded-xl text-xs font-semibold border transition ${
+      chartScope === s.id ? 'bg-amber-500/20 text-amber-300 border-amber-500/40' : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
+    }">${escapeHtml(s.label)}</button>
+  `).join('') + `
+    <button type="button" onclick="kervanResetSnapshots()" class="px-3 py-1 rounded-xl text-xs font-semibold border bg-rose-500/10 text-rose-300 border-rose-500/30 hover:bg-rose-500/20 transition" title="Sadece gün sonu geçmişini sıfırlar">Z-Raporunu Sıfırla</button>
+  `;
+
+  // Halka arzlar grafik ve performans metriklerinden hariç tutulur
+  const nonIpoTx = state.transactions.filter(tx => !kervanIsIpoTx(tx));
+  const scopedTx = chartScope === 'all'
+    ? nonIpoTx
+    : nonIpoTx.filter(tx => tx.portfolioId === pf.id);
+
+  const sells = scopedTx.filter(tx => tx.type === 'SELL');
+  const divs = scopedTx.filter(tx => tx.type === 'DIVIDEND');
+  const winCount = sells.filter(tx => toNum(tx.pnl) > 0).length;
+  const winRate = sells.length ? (winCount / sells.length) * 100 : 0;
+  const cumRealized = sells.reduce((a, t) => a + toNum(t.pnl), 0) + divs.reduce((a, t) => a + toNum(t.total), 0);
+  const bestTx = sells.length ? sells.reduce((b, t) => toNum(t.pnl) > toNum(b.pnl) ? t : b, sells[0]) : null;
+
+  document.getElementById('chartsPerfStrip').innerHTML = `
+    <div class="bg-cardbg border border-borderline rounded-2xl p-3.5">
+      <div class="text-xs text-slate-400">Toplam Arşiv İşlemi</div>
+      <div class="text-lg font-bold text-white tabular-nums mt-1">${scopedTx.length}</div>
+      <div class="text-[11px] text-slate-400 mt-0.5">${sells.length} Satış • ${divs.length} Temettü</div>
+    </div>
+    <div class="bg-cardbg border border-borderline rounded-2xl p-3.5">
+      <div class="text-xs text-slate-400">Kümülatif Gerçekleşen</div>
+      <div class="text-lg font-bold tabular-nums mt-1 ${cumRealized >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${cumRealized >= 0 ? '+' : ''}${fmtTL(cumRealized)}</div>
+      <div class="text-[11px] text-slate-400 mt-0.5">Satış K/Z + Temettü</div>
+    </div>
+    <div class="bg-cardbg border border-borderline rounded-2xl p-3.5">
+      <div class="text-xs text-slate-400">Başarılı Satış Oranı</div>
+      <div class="text-lg font-bold text-sky-300 tabular-nums mt-1">%${fmtNum(winRate, 1)}</div>
+      <div class="text-[11px] text-slate-400 mt-0.5">${winCount} / ${sells.length} kârlı kapanış</div>
+    </div>
+    <div class="bg-cardbg border border-borderline rounded-2xl p-3.5">
+      <div class="text-xs text-slate-400">En İyi İşlem</div>
+      <div class="text-lg font-bold text-emerald-400 tabular-nums mt-1">${bestTx ? `${escapeHtml(bestTx.ticker)} (+${fmtTL(bestTx.pnl)})` : '—'}</div>
+      <div class="text-[11px] text-slate-400 mt-0.5">${bestTx ? fmtDateTR(bestTx.date) : 'Henüz kapanan satış yok'}</div>
+    </div>
+  `;
+
+  drawCharts(pf, scopedTx);
+  renderZReportTable();
+  renderArchiveTable();
+}
+
+function drawCharts(pf, scopedTx) {
+  if (typeof Chart === 'undefined') return;
+  try {
+    const snaps = state.snapshots.length ? state.snapshots : [{ date: todayISO(), value: 0, cost: 0, byPf: {} }];
+    const gLabels = snaps.map(s => fmtDateTR(s.date));
+    const gValues = snaps.map(s => chartScope === 'all' ? toNum(s.value) : toNum(s.byPf?.[pf.id]?.value));
+    const gCosts = snaps.map(s => chartScope === 'all' ? toNum(s.cost) : toNum(s.byPf?.[pf.id]?.cost));
+
+    if (chartInstances.growth) chartInstances.growth.destroy();
+    const gCtx = document.getElementById('growthChartCanvas');
+    if (gCtx) {
+      chartInstances.growth = new Chart(gCtx, {
+        type: 'line',
+        data: {
+          labels: gLabels,
+          datasets: [
+            { label: 'Toplam Değer (₺)', data: gValues, borderColor: '#f59e0b', backgroundColor: 'rgba(245,158,11,0.12)', fill: true, tension: 0.3 },
+            { label: 'Yatırılan Maliyet (₺)', data: gCosts, borderColor: '#38bdf8', borderDash: [5, 5], tension: 0.3 }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 11 } } } },
+          scales: {
+            x: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(148,163,184,0.08)' } },
+            y: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(148,163,184,0.08)' } }
+          }
+        }
+      });
+    }
+
+    const realizedEvents = scopedTx.filter(tx => tx.type === 'SELL' || tx.type === 'DIVIDEND')
+      .slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    let running = 0;
+    const rLabels = realizedEvents.length ? realizedEvents.map(e => `${fmtDateTR(e.date)} (${e.ticker})`) : [fmtDateTR(todayISO())];
+    const rVals = realizedEvents.length ? realizedEvents.map(e => { running += (e.type === 'SELL' ? toNum(e.pnl) : toNum(e.total)); return Number(running.toFixed(2)); }) : [0];
+
+    if (chartInstances.realized) chartInstances.realized.destroy();
+    const rCtx = document.getElementById('realizedChartCanvas');
+    if (rCtx) {
+      chartInstances.realized = new Chart(rCtx, {
+        type: 'line',
+        data: {
+          labels: rLabels,
+          datasets: [{ label: 'Kümülatif K/Z + Temettü (₺)', data: rVals, borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.14)', fill: true, tension: 0.25 }]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 11 } } } },
+          scales: {
+            x: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(148,163,184,0.08)' } },
+            y: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(148,163,184,0.08)' } }
+          }
+        }
+      });
+    }
+
+    const allocMap = {};
+    const pfList = chartScope === 'all' ? state.portfolios : [pf];
+    pfList.forEach(p => {
+      kervanCore(p).forEach(pos => {
+        const val = calcPosition(pos).marketVal;
+        if (val > 0) allocMap[pos.ticker] = (allocMap[pos.ticker] || 0) + val;
+      });
+    });
+    const aLabels = Object.keys(allocMap);
+    const aData = Object.values(allocMap);
+    const palette = ['#f59e0b', '#38bdf8', '#10b981', '#a855f7', '#f43f5e', '#14b8a6', '#eab308', '#6366f1'];
+
+    if (chartInstances.alloc) chartInstances.alloc.destroy();
+    const aCtx = document.getElementById('allocChartCanvas');
+    if (aCtx) {
+      chartInstances.alloc = new Chart(aCtx, {
+        type: 'doughnut',
+        data: {
+          labels: aLabels.length ? aLabels : ['Boş'],
+          datasets: [{ data: aData.length ? aData : [1], backgroundColor: aLabels.length ? palette : ['#334155'], borderWidth: 0 }]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: { legend: { position: 'right', labels: { color: '#cbd5e1', font: { size: 11 } } } }
+        }
+      });
+    }
+  } catch (err) {}
+}
+
+function renderArchiveTable() {
+  const pf = getActivePortfolio();
+  const q = (document.getElementById('archiveSearchInput')?.value || '').trim().toLowerCase();
+  const typeF = document.getElementById('archiveTypeFilter')?.value || 'ALL';
+  const tbody = document.getElementById('archiveTableBody');
+  if (!tbody) return;
+
+  const list = state.transactions.filter(tx => {
+    if (chartScope === 'active' && tx.portfolioId !== pf.id) return false;
+    if (typeF !== 'ALL' && tx.type !== typeF) return false;
+    if (q && !`${tx.ticker} ${tx.note || ''}`.toLowerCase().includes(q)) return false;
+    return true;
+  }).slice().reverse();
+
+  if (!list.length) {
+    tbody.innerHTML = `<tr><td colspan="10" class="py-6 text-center text-slate-500">Eşleşen arşiv kaydı bulunamadı.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = list.map(tx => `
+    <tr class="hover:bg-slate-800/40">
+      <td class="py-2 px-2.5 text-slate-300 whitespace-nowrap">${fmtDateTR(tx.date)}</td>
+      <td class="py-2 px-2.5 text-slate-400 whitespace-nowrap">${escapeHtml(getPortfolioName(tx.portfolioId))}</td>
+      <td class="py-2 px-2.5 whitespace-nowrap">
+        <span class="px-1.5 py-0.5 rounded font-semibold ${tx.type === 'BUY' ? 'bg-emerald-500/15 text-emerald-300' : tx.type === 'SELL' ? 'bg-sky-500/15 text-sky-300' : 'bg-amber-500/15 text-amber-300'}">${tx.type === 'BUY' ? 'ALIM' : tx.type === 'SELL' ? 'SATIŞ' : 'TEMETTÜ'}</span>
+      </td>
+      <td class="py-2 px-2.5 font-bold text-white">${escapeHtml(tx.ticker)}</td>
+      <td class="py-2 px-2.5 text-right tabular-nums text-slate-300">${tx.type === 'DIVIDEND' ? '-' : fmtNum(tx.lots, 0)}</td>
+      <td class="py-2 px-2.5 text-right tabular-nums text-slate-300">${tx.type === 'DIVIDEND' ? '-' : fmtTL(tx.price)}</td>
+      <td class="py-2 px-2.5 text-right tabular-nums text-white font-medium">${fmtTL(tx.total)}</td>
+      <td class="py-2 px-2.5 text-right tabular-nums font-bold ${toNum(tx.pnl) >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${tx.type === 'SELL' ? `${toNum(tx.pnl) >= 0 ? '+' : ''}${fmtTL(tx.pnl)}` : '-'}</td>
+      <td class="py-2 px-2.5 text-slate-400 max-w-[180px] truncate">${escapeHtml(tx.note || '')}</td>
+      <td class="py-2 px-2.5 text-center whitespace-nowrap">
+        <button type="button" onclick="openEditTransactionModal('${tx.id}')" class="p-1 text-slate-400 hover:text-sky-300"><i class="fa-solid fa-pen"></i></button>
+        <button type="button" onclick="deleteTransaction('${tx.id}')" class="p-1 text-slate-400 hover:text-rose-400 ml-1"><i class="fa-solid fa-trash"></i></button>
+      </td>
+    </tr>
+  `).join('');
+}
+
+// ==================== MODALLAR & CRUD İŞLEMLERİ ====================
+function openModal(title, html) {
+  document.getElementById('modalTitle').textContent = title;
+  document.getElementById('modalBody').innerHTML = html;
+  document.getElementById('modalBackdrop').classList.remove('hidden');
+}
+function closeModal() {
+  document.getElementById('modalBackdrop').classList.add('hidden');
+}
+
+function openAddPositionModal() {
+  const pf = getActivePortfolio();
+  const bucketChoice = pf.mode === 'longterm'
+    ? `<option value="core">Uzun Vade (Aylık rutin birikim)</option><option value="ipo">Halka Arz / Fırsat (Aylık plana ve grafiğe girmez)</option>`
+    : `<option value="core">Trade hissesi</option><option value="ipo">Halka Arz (Grafiklere girmez)</option>`;
+
+  openModal(`${pf.name} — Yeni Hisse Alımı`, `
+    <form onsubmit="submitAddPosition(event)" class="space-y-3">
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Hisse Kodu</label>
+        <input id="mTicker" type="text" required placeholder="Örn: ULKER, BIMAS, AGHOL" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white uppercase">
+      </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Alış Fiyatı ₺</label>
+          <input id="mBuyPrice" type="text" inputmode="decimal" required placeholder="0,00" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white tabular-nums">
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Alınan Adet (Lot)</label>
+          <input id="mBuyLots" type="number" step="1" min="1" required placeholder="0" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white tabular-nums">
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Güncel Fiyat ₺ (İsteğe bağlı)</label>
+          <input id="mCurPrice" type="text" inputmode="decimal" placeholder="Boşsa alış fiyatı" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white tabular-nums">
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">İşlem Tarihi</label>
+          <input id="mDate" type="date" value="${todayISO()}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+        </div>
+      </div>
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Hisse Türü</label>
+        <select id="mBucket" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+          ${bucketChoice}
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Not</label>
+        <input id="mNote" type="text" placeholder="Örn: İlk giriş alımı" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+      </div>
+      <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+        <input id="mDeductCash" type="checkbox" class="rounded bg-slate-900 border-slate-700">
+        <span>Alım tutarını serbest nakit kasadan düş</span>
+      </label>
+      <button type="submit" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold transition">Alımı Kaydet</button>
+    </form>
+  `);
+}
+
+function submitAddPosition(e) {
+  e.preventDefault();
+  const pf = getActivePortfolio();
+  const ticker = document.getElementById('mTicker').value.trim().toUpperCase();
+  const price = toNum(document.getElementById('mBuyPrice').value);
+  const lots = Math.round(toNum(document.getElementById('mBuyLots').value));
+  const curInput = toNum(document.getElementById('mCurPrice').value);
+  const date = document.getElementById('mDate').value || todayISO();
+  const bucketSel = document.getElementById('mBucket')?.value === 'ipo' ? 'ipo' : 'core';
+  const note = document.getElementById('mNote').value.trim();
+  const deduct = document.getElementById('mDeductCash').checked;
+  if (!ticker || price <= 0 || lots <= 0) return;
+
+  const total = price * lots;
+  let existing = pf.positions.find(p => p.ticker === ticker);
+  let dedMsg = '';
+  if (existing) {
+    const newLots = toNum(existing.lots) + lots;
+    existing.avgCost = (toNum(existing.lots) * toNum(existing.avgCost) + total) / newLots;
+    existing.lots = newLots;
+    if (curInput > 0) existing.currentPrice = curInput;
+    pf.selectedPosId = existing.id;
+
+    if (pf.mode === 'longterm' && existing.bucket !== 'ipo') {
+      const alloc = kervanAllocPlan(existing, lots);
+      if (alloc.length) dedMsg = ` Aylık plandan ${alloc.reduce((a, x) => a + x.take, 0)} lot düşüldü.`;
+    }
+  } else {
+    const newPos = {
+      id: 'pos_' + Date.now(),
+      ticker, lots, avgCost: price,
+      currentPrice: curInput > 0 ? curInput : price,
+      dailyChangePct: 0, targetSellPrice: 0, stopPrice: 0, note,
+      targets: [],
+      monthlyPlan: makeMonthlyPlan(price, lots),
+      bucket: bucketSel,
+      planModel: 2,
+      priceSrc: '',
+      priceAt: ''
+    };
+    pf.positions.unshift(newPos);
+    pf.selectedPosId = newPos.id;
+    if (bucketSel === 'ipo') kervanSyncIpoTickers(pf);
+  }
+
+  if (deduct) pf.cash = toNum(pf.cash) - total;
+  state.transactions.push({
+    id: 'tx_' + Date.now(), date, portfolioId: pf.id, type: 'BUY',
+    ticker, lots, price, total, pnl: 0, note: note || 'Yeni hisse alımı'
+  });
+
+  closeModal();
+  saveState();
+  showToast(`${ticker} alımı kaydedildi.${dedMsg}`, 'ok');
+}
+
+function openEditPositionModal(posId) {
+  const pf = getActivePortfolio();
+  const pos = pf.positions.find(p => p.id === posId);
+  if (!pos) return;
+  openModal(`${pos.ticker} — Hisseyi Düzenle`, `
+    <form onsubmit="submitEditPosition(event, '${pos.id}')" class="space-y-3">
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Hisse Kodu</label>
+        <input id="epTicker" type="text" value="${escapeAttr(pos.ticker)}" required class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white uppercase">
+      </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Toplam Lot</label>
+          <input id="epLots" type="number" step="1" value="${pos.lots}" required class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Ortalama Maliyet ₺</label>
+          <input id="epAvg" type="text" inputmode="decimal" value="${pos.avgCost}" required class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+        </div>
+      </div>
+      <p class="text-[11px] text-slate-400">Bu işlem bir düzeltmedir; kasayı etkilemez. Kod değişirse portföy arşivindeki ilgili kayıtlar da güncellenir.</p>
+      <button type="submit" class="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold">Güncelle</button>
+    </form>
+  `);
+}
+
+function submitEditPosition(e, posId) {
+  e.preventDefault();
+  const pf = getActivePortfolio();
+  const pos = pf.positions.find(p => p.id === posId);
+  if (!pos) return;
+  const newTk = String(document.getElementById('epTicker').value || '').trim().toUpperCase().replace(/\s+/g, '');
+  if (!newTk) { showToast('Hisse kodu boş olamaz.', 'warn'); return; }
+  const old = pos.ticker;
+  if (newTk !== old) {
+    if (pf.positions.some(p => p.id !== pos.id && p.ticker === newTk)) {
+      showToast(`${newTk} bu portföyde zaten mevcut.`, 'warn');
+      return;
+    }
+    state.transactions.forEach(tx => { if (tx.portfolioId === pf.id && tx.ticker === old) tx.ticker = newTk; });
+    if (Array.isArray(pf.ipoTickers)) pf.ipoTickers = pf.ipoTickers.map(t => (t === old ? newTk : t));
+    pos.ticker = newTk;
+  }
+  pos.lots = Math.max(0, Math.round(toNum(document.getElementById('epLots').value)));
+  pos.avgCost = Math.max(0, toNum(document.getElementById('epAvg').value));
+  closeModal();
+  saveState();
+  showToast(newTk !== old ? `${old} → ${newTk} güncellendi.` : `${newTk} güncellendi.`, 'ok');
+}
+
+function openSellModal(posId) {
+  const pf = getActivePortfolio();
+  const pos = pf.positions.find(p => p.id === posId);
+  if (!pos) return;
+  const c = calcPosition(pos);
+  openModal(`${pos.ticker} — Satış İşlemi`, `
+    <form onsubmit="submitSell(event, '${pos.id}')" class="space-y-3">
+      <div class="text-xs text-slate-400">Mevcut: <strong class="text-white">${fmtNum(c.lots, 0)} lot</strong> • Ort. Maliyet: <strong class="text-white">${fmtTL(c.avgCost)}</strong></div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Satılan Adet</label>
+          <input id="sLots" type="number" step="1" min="1" max="${c.lots}" value="${c.lots}" required class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Satış Fiyatı ₺</label>
+          <input id="sPrice" type="text" inputmode="decimal" value="${c.curPrice || ''}" required class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Tarih</label>
+          <input id="sDate" type="date" value="${todayISO()}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Not</label>
+          <input id="sNote" type="text" placeholder="Kâr al / Stop" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+        </div>
+      </div>
+      <button type="submit" class="w-full py-2.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white font-bold">Satışı Onayla &amp; Kasaya İşle</button>
+    </form>
+  `);
+}
+
+function submitSell(e, posId) {
+  e.preventDefault();
+  const pf = getActivePortfolio();
+  const pos = pf.positions.find(p => p.id === posId);
+  if (!pos) return;
+  const c = calcPosition(pos);
+  const sellLots = Math.min(Math.round(toNum(document.getElementById('sLots').value)), c.lots);
+  const sellPrice = toNum(document.getElementById('sPrice').value);
+  const date = document.getElementById('sDate').value || todayISO();
+  const note = document.getElementById('sNote').value.trim();
+  if (sellLots <= 0 || sellPrice <= 0) return;
+
+  const proceeds = sellPrice * sellLots;
+  const pnl = (sellPrice - c.avgCost) * sellLots;
+  pf.cash = toNum(pf.cash) + proceeds;
+  state.transactions.push({
+    id: 'tx_' + Date.now(), date, portfolioId: pf.id, type: 'SELL',
+    ticker: pos.ticker, lots: sellLots, price: sellPrice, total: proceeds, pnl, note: note || 'Satış'
+  });
+
+  if (sellLots >= c.lots) {
+    pf.positions = pf.positions.filter(p => p.id !== posId);
+    if (pf.selectedPosId === posId) pf.selectedPosId = pf.positions[0]?.id || null;
+  } else {
+    pos.lots = c.lots - sellLots;
+  }
+  closeModal();
+  saveState();
+  showToast(`${pos.ticker} satışı işlendi (${pnl >= 0 ? '+' : ''}${fmtTL(pnl)}).`, pnl >= 0 ? 'ok' : 'warn');
+}
+
+function confirmDeletePosition(posId) {
+  const pf = getActivePortfolio();
+  const pos = pf.positions.find(p => p.id === posId);
+  if (!pos) return;
+  openModal(`${pos.ticker} Silinsin mi?`, `
+    <p class="text-xs text-slate-300"><strong>${escapeHtml(pos.ticker)}</strong> aktif portföy listesinden kaldırılacak. Geçmiş işlem arşivi korunur.</p>
+    <div class="flex gap-2 pt-2">
+      <button type="button" onclick="closeModal()" class="flex-1 py-2 rounded-xl bg-slate-800 text-slate-200 text-xs font-semibold">Vazgeç</button>
+      <button type="button" onclick="executeDeletePosition('${pos.id}')" class="flex-1 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-bold">Evet, Sil</button>
+    </div>
+  `);
+}
+
+function executeDeletePosition(posId) {
+  const pf = getActivePortfolio();
+  pf.positions = pf.positions.filter(p => p.id !== posId);
+  if (pf.selectedPosId === posId) pf.selectedPosId = pf.positions[0]?.id || null;
+  closeModal();
+  saveState();
+}
+
+function openCashEditModal() {
+  const pf = getActivePortfolio();
+  openModal(`${pf.name} — Serbest Nakit Kasa`, `
+    <form onsubmit="submitCash(event)" class="space-y-3">
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Nakit Tutar ₺</label>
+        <input id="cVal" type="text" inputmode="decimal" value="${pf.cash || 0}" required class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+      </div>
+      <button type="submit" class="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold">Güncelle</button>
+    </form>
+  `);
+}
+
+function submitCash(e) {
+  e.preventDefault();
+  getActivePortfolio().cash = toNum(document.getElementById('cVal').value);
+  closeModal();
+  saveState();
+}
+
+function openAddAssetModal() {
+  const pf = getActivePortfolio();
+  openModal(`${pf.name} — Ek Varlık Ekle`, `
+    <form onsubmit="submitExtraAsset(event)" class="space-y-3">
+      <input id="aName" type="text" required placeholder="Varlık Adı (Örn: Gram Altın, Fon)" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+      <div class="grid grid-cols-2 gap-2.5">
+        <input id="aAmt" type="text" inputmode="decimal" required placeholder="Miktar" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+        <input id="aPrice" type="text" inputmode="decimal" required placeholder="Birim Fiyat ₺" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+      </div>
+      <input id="aNote" type="text" placeholder="Not (İsteğe bağlı)" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+      <button type="submit" class="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold">Ekle</button>
+    </form>
+  `);
+}
+
+function submitExtraAsset(e) {
+  e.preventDefault();
+  const pf = getActivePortfolio();
+  const name = document.getElementById('aName').value.trim();
+  const amount = toNum(document.getElementById('aAmt').value);
+  const unitPrice = toNum(document.getElementById('aPrice').value);
+  const note = document.getElementById('aNote').value.trim();
+  if (!name) return;
+  pf.extraAssets.push({ id: 'ast_' + Date.now(), name, amount, unitPrice, note });
+  closeModal();
+  saveState();
+}
+
+function deleteExtraAsset(assetId) {
+  const pf = getActivePortfolio();
+  pf.extraAssets = pf.extraAssets.filter(a => a.id !== assetId);
+  saveState();
+}
+
+function openAddDividendModal() {
+  const pf = getActivePortfolio();
+  openModal(`${pf.name} — Temettü Girişi`, `
+    <form onsubmit="submitDividend(event)" class="space-y-3">
+      <input id="dTicker" type="text" required placeholder="Hisse Kodu (Örn: EREGL)" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white uppercase">
+      <div class="grid grid-cols-2 gap-2.5">
+        <input id="dAmt" type="text" inputmode="decimal" required placeholder="Net Tutar ₺" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+        <input id="dDate" type="date" value="${todayISO()}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+      </div>
+      <input id="dNote" type="text" placeholder="Not (İsteğe bağlı)" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+      <button type="submit" class="w-full py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold">Kasaya &amp; Arşive İşle</button>
+    </form>
+  `);
+}
+
+function submitDividend(e) {
+  e.preventDefault();
+  const pf = getActivePortfolio();
+  const ticker = document.getElementById('dTicker').value.trim().toUpperCase();
+  const amount = toNum(document.getElementById('dAmt').value);
+  const date = document.getElementById('dDate').value || todayISO();
+  const note = document.getElementById('dNote').value.trim();
+  if (!ticker || amount <= 0) return;
+
+  pf.cash = toNum(pf.cash) + amount;
+  state.transactions.push({
+    id: 'tx_' + Date.now(), date, portfolioId: pf.id, type: 'DIVIDEND',
+    ticker, lots: 0, price: 0, total: amount, pnl: 0, note: note || 'Temettü'
+  });
+  closeModal();
+  saveState();
+  showToast(`${ticker} temettüsü (+${fmtTL(amount)}) kaydedildi.`, 'ok');
+}
+
+function openEditTransactionModal(txId) {
+  const tx = state.transactions.find(t => t.id === txId);
+  if (!tx) return;
+  openModal(`İşlem Kaydını Düzenle (${tx.ticker})`, `
+    <form onsubmit="submitEditTransaction(event, '${tx.id}')" class="space-y-3">
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Tarih</label>
+          <input id="etDate" type="date" value="${tx.date || todayISO()}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Hisse</label>
+          <input id="etTicker" type="text" value="${escapeAttr(tx.ticker)}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white uppercase">
+        </div>
+      </div>
+      ${tx.type !== 'DIVIDEND' ? `
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Adet</label>
+          <input id="etLots" type="number" step="1" value="${tx.lots}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Fiyat ₺</label>
+          <input id="etPrice" type="text" inputmode="decimal" value="${tx.price}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+        </div>
+      </div>` : `
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Temettü Tutarı ₺</label>
+        <input id="etTotal" type="text" inputmode="decimal" value="${tx.total}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+      </div>`}
+      ${tx.type === 'SELL' ? `
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Gerçekleşen K/Z ₺</label>
+        <input id="etPnl" type="text" inputmode="decimal" value="${tx.pnl}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+      </div>` : ''}
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Not</label>
+        <input id="etNote" type="text" value="${escapeAttr(tx.note || '')}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+      </div>
+      <button type="submit" class="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold">Kaydı Güncelle</button>
+    </form>
+  `);
+}
+
+function submitEditTransaction(e, txId) {
+  e.preventDefault();
+  const tx = state.transactions.find(t => t.id === txId);
+  if (!tx) return;
+  tx.date = document.getElementById('etDate').value || tx.date;
+  tx.ticker = document.getElementById('etTicker').value.trim().toUpperCase() || tx.ticker;
+  tx.note = document.getElementById('etNote').value.trim();
+  if (tx.type === 'DIVIDEND') {
+    tx.total = toNum(document.getElementById('etTotal').value);
+  } else {
+    tx.lots = Math.round(toNum(document.getElementById('etLots').value));
+    tx.price = toNum(document.getElementById('etPrice').value);
+    tx.total = tx.lots * tx.price;
+    if (tx.type === 'SELL') tx.pnl = toNum(document.getElementById('etPnl').value);
+  }
+  closeModal();
+  saveState();
+  showToast('İşlem kaydı güncellendi.', 'ok');
+}
+
+function deleteTransaction(txId) {
+  state.transactions = state.transactions.filter(t => t.id !== txId);
+  saveState();
+  showToast('İşlem kaydı silindi.', 'warn');
+}
+
+function openRenameAllPortfoliosModal() {
+  const rows = state.portfolios.map((pf, i) => `
+    <div class="grid grid-cols-12 gap-2 items-center bg-slate-900/70 p-2.5 rounded-xl border border-borderline">
+      <div class="col-span-7">
+        <label class="block text-[10px] text-slate-400 mb-0.5">${i + 1}. Portföy Adı</label>
+        <input id="rnName_${i}" type="text" value="${escapeAttr(pf.name)}" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white">
+      </div>
+      <div class="col-span-5">
+        <label class="block text-[10px] text-slate-400 mb-0.5">Çalışma Modu</label>
+        <select id="rnMode_${i}" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white">
+          <option value="trade" ${pf.mode === 'trade' ? 'selected' : ''}>Trade</option>
+          <option value="longterm" ${pf.mode === 'longterm' ? 'selected' : ''}>Uzun Vade 2027</option>
+        </select>
+      </div>
+    </div>
+  `).join('');
+
+  openModal('Portföy İsimleri & Modları', `
+    <form onsubmit="submitRenameAll(event)" class="space-y-3">
+      ${rows}
+      <button type="submit" class="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold">Kaydet</button>
+    </form>
+  `);
+}
+
+function submitRenameAll(e) {
+  e.preventDefault();
+  state.portfolios.forEach((pf, i) => {
+    const n = document.getElementById('rnName_' + i)?.value.trim();
+    const m = document.getElementById('rnMode_' + i)?.value;
+    if (n) pf.name = n;
+    if (m === 'trade' || m === 'longterm') pf.mode = m;
+  });
+  closeModal();
+  saveState(true);
+  showToast('Portföy ayarları kaydedildi.', 'ok');
+}
+
+function openSettingsModal() {
+  openModal('Sheets Bağlantısı & Veri Ayarları', `
+    <div class="space-y-3">
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Google Apps Script Web App URL</label>
+        <input id="cfgUrl" type="url" value="${escapeAttr(state.sheetsUrl || '')}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white">
+      </div>
+      <div class="flex gap-2">
+        <button type="button" onclick="saveSettingsUrl()" class="flex-1 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold">URL Kaydet</button>
+        <button type="button" onclick="openRenameAllPortfoliosModal()" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700">Portföy İsimleri</button>
+      </div>
+    </div>
+  `);
+}
+
+function saveSettingsUrl() {
+  state.sheetsUrl = document.getElementById('cfgUrl').value.trim() || DEFAULT_SHEETS_URL;
+  closeModal();
+  saveState(true);
+  showToast('Sheets URL kaydedildi.', 'ok');
+}
+
+function openManualPricesModal() {
+  const tickerSet = new Set();
+  state.portfolios.forEach(pf => (pf.positions || []).forEach(p => { if (p.ticker) tickerSet.add(p.ticker); }));
+  const tickers = [...tickerSet];
+
+  const rows = tickers.length ? tickers.map(tk => {
+    let sample = 0;
+    for (const pf of state.portfolios) {
+      const f = pf.positions.find(p => p.ticker === tk);
+      if (f) { sample = f.currentPrice; break; }
+    }
+    return `
+      <div class="flex items-center justify-between bg-slate-900/70 border border-borderline rounded-xl px-3 py-2">
+        <span class="font-bold text-white text-xs">${escapeHtml(tk)}</span>
+        <input data-ticker="${escapeAttr(tk)}" type="text" inputmode="decimal" value="${sample || ''}" class="manual-price-input w-24 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white text-right tabular-nums">
+      </div>
+    `;
+  }).join('') : '<div class="text-xs text-slate-400">Henüz hisse kaydı yok.</div>';
+
+  openModal('Hızlı Fiyat Güncelle (3 Portföye Uygula)', `
+    <div class="space-y-3">
+      <div class="space-y-2 max-h-60 overflow-y-auto pr-1">${rows}</div>
+      <textarea id="bulkPriceText" rows="2" placeholder="Veya toplu yapıştır: ULKER=65.20, BIMAS=380" class="w-full bg-slate-950 border border-slate-700 rounded-xl p-2 text-xs text-white"></textarea>
+      <button type="button" onclick="applyManualPrices()" class="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold">Fiyatları Uygula</button>
+    </div>
+  `);
+}
+
+function applyManualPrices() {
+  const map = {};
+  document.querySelectorAll('.manual-price-input').forEach(inp => {
+    const tk = (inp.dataset.ticker || '').toUpperCase();
+    const v = toNum(inp.value);
+    if (tk && v > 0) map[tk] = v;
+  });
+  const bulk = (document.getElementById('bulkPriceText')?.value || '').trim();
+  if (bulk) {
+    bulk.split(/[\n,;]+/).forEach(part => {
+      const [k, v] = part.split(/[:=|\s]+/).filter(Boolean);
+      if (k && toNum(v) > 0) map[k.toUpperCase()] = toNum(v);
+    });
+  }
+  const today = todayISO();
+  state.portfolios.forEach(pf => pf.positions.forEach(p => {
+    if (map[p.ticker] > 0) {
+      p.currentPrice = map[p.ticker];
+      p.priceSrc = 'manual';
+      p.priceAt = today;
+    }
+  }));
+  closeModal();
+  saveState();
+  setBadge('Manuel Güncel', 'ok');
+}
+
+function openSyncDiagnosticModal() {
+  openModal('Senkronizasyon & Fiyat Çekme Durumu', `
+    <div class="bg-slate-950 border border-borderline rounded-xl p-3 text-xs text-slate-300 whitespace-pre-wrap font-mono">${escapeHtml(lastSyncDiagnostic)}</div>
+    <button type="button" onclick="syncCloud('pull'); closeModal();" class="w-full py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/30 text-xs font-semibold">Şimdi Tekrar Çek</button>
+  `);
+}
+
+// ==================== VERİ KONTROLÜ & ARŞİV KURTARMA ====================
+function kervanArchiveOrphans() {
+  const map = {};
+  state.transactions.forEach(tx => {
+    if (tx.type !== 'BUY' && tx.type !== 'SELL') return;
+    const pf = state.portfolios.find(p => p.id === tx.portfolioId);
+    if (!pf || pf.positions.some(p => p.ticker === tx.ticker)) return;
+    const k = pf.id + '|' + tx.ticker;
+    const o = map[k] || (map[k] = { pfId: pf.id, pfName: pf.name, ticker: tx.ticker, buyLots: 0, buyCost: 0, sellLots: 0, lastBuyLots: 0 });
+    if (tx.type === 'BUY') {
+      o.buyLots += toNum(tx.lots);
+      o.buyCost += toNum(tx.lots) * toNum(tx.price);
+      o.lastBuyLots = toNum(tx.lots);
+    } else {
+      o.sellLots += toNum(tx.lots);
+    }
+  });
+  return Object.values(map);
+}
+
+function kervanDataCheck() {
+  const rows = state.portfolios.map(pf => {
+    const tk = (pf.positions || []).map(p => p.ticker);
+    return `
+      <div class="bg-slate-900/70 border border-borderline rounded-xl p-2.5 text-xs">
+        <div class="flex justify-between gap-2">
+          <strong class="text-white">${escapeHtml(pf.name)}</strong>
+          <span class="text-slate-400">${pf.mode === 'trade' ? 'Trade' : 'Uzun Vade'} • ${tk.length} hisse • Nakit ${fmtTL(pf.cash)}</span>
+        </div>
+        <div class="text-[11px] text-slate-400 mt-1 break-words">${tk.length ? escapeHtml(tk.join(', ')) : 'Hisse yok'}</div>
+      </div>
+    `;
+  }).join('');
+
+  const orphans = kervanArchiveOrphans();
+  const orphHtml = orphans.length ? orphans.map(o => {
+    const net = o.buyLots - o.sellLots;
+    return `
+      <div class="flex items-center justify-between gap-2 bg-slate-900/70 border border-borderline rounded-xl px-3 py-2 text-xs">
+        <div>
+          <strong class="text-white">${escapeHtml(o.ticker)}</strong> <span class="text-slate-400">• ${escapeHtml(o.pfName)}</span>
+          <div class="text-[11px] text-slate-400">Arşivde alım ${fmtNum(o.buyLots, 0)} lot, satış ${fmtNum(o.sellLots, 0)} lot → kalan ${fmtNum(Math.max(0, net), 0)} lot</div>
+        </div>
+        <button type="button" onclick="kervanRestorePos('${o.pfId}', '${escapeAttr(o.ticker)}')" class="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-semibold shrink-0">Portföye Geri Ekle</button>
+      </div>
+    `;
+  }).join('') : '<div class="text-xs text-slate-500">Arşivde olup portföyde olmayan hisse yok.</div>';
+
+  openModal('Veri Kontrolü & Arşiv Kurtarma', `
+    <div class="space-y-3">
+      <div class="space-y-2">${rows}</div>
+      <div class="text-xs font-semibold text-slate-300 pt-1">Arşivde Var, Portföyde Yok</div>
+      <div class="space-y-2">${orphHtml}</div>
+    </div>
+  `);
+}
+
+function kervanRestorePos(pfId, ticker) {
+  const pf = state.portfolios.find(p => p.id === pfId);
+  const o = kervanArchiveOrphans().find(x => x.pfId === pfId && x.ticker === ticker);
+  if (!pf || !o) return;
+  const avg = o.buyLots > 0 ? o.buyCost / o.buyLots : 0;
+  let lots = o.buyLots - o.sellLots;
+  if (lots <= 0) {
+    const a = prompt(`${ticker}: arşivde tamamı satılmış görünüyor.\nPortföye kaç lot eklensin?`, String(o.lastBuyLots || ''));
+    if (a === null) return;
+    lots = Math.round(toNum(a));
+    if (lots <= 0) return;
+  }
+  pf.positions.unshift({
+    id: 'pos_' + Date.now(), ticker, lots, avgCost: avg, currentPrice: avg, dailyChangePct: 0,
+    targetSellPrice: 0, stopPrice: 0, note: 'Arşivden geri eklendi', targets: [],
+    monthlyPlan: makeMonthlyPlan(avg, lots),
+    bucket: (pf.ipoTickers || []).includes(ticker) ? 'ipo' : 'core',
+    planModel: 2, priceSrc: '', priceAt: ''
+  });
+  pf.selectedPosId = pf.positions[0].id;
+  closeModal();
+  saveState();
+  showToast(`${ticker} portföye eklendi (${fmtNum(lots, 0)} lot).`, 'ok');
+}
+
+// ==================== CANLI FİYAT & BULUT SENKRONİZASYONU ====================
+function setBadge(text, mode = 'neutral') {
+  const el = document.getElementById('syncBadge');
+  const styles = {
+    neutral: 'bg-slate-800 text-slate-300 border-slate-700',
+    busy: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+    ok: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+    err: 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+  };
+  el.className = `text-[11px] px-2 py-0.5 rounded-full border cursor-pointer ${styles[mode] || styles.neutral}`;
+  el.textContent = text;
+}
+
+function kervanCode(raw) {
+  let s = String(raw == null ? '' : raw).replace(/\u00a0/g, ' ').trim();
+  s = s.split(/[\r\n]+/)[0].trim();
+  s = s.split(/\s+/)[0];
+  s = s.replace(/^BIST[:\-]/i, '').replace(/\.(IS|E)$/i, '');
+  return s.toUpperCase();
+}
+
+function parseAppsScriptPayload(data) {
+  const priceMap = {}, fx = {}, raws = [];
+  const put = (rawCode, price, pct) => {
+    const code = kervanCode(rawCode);
+    if (!code || !(price > 0)) return;
+    if (raws.length < 40) raws.push(String(rawCode));
+    if (code === 'USD' || code === 'USDTRY') fx.USD = price;
+    else if (code === 'EUR' || code === 'EURO' || code === 'EURTRY') fx.EUR = price;
+    else priceMap[code] = { price, dailyChangePct: pct };
+  };
+  const pctOf = v => {
+    if (typeof v === 'string' && v.includes('%')) return toNum(v.replace('%', ''));
+    const n = toNum(v);
+    return Math.abs(n) <= 0.5 ? n * 100 : n;
+  };
+  const arr = Array.isArray(data) ? data : (Array.isArray(data?.prices) ? data.prices : null);
+  if (arr) {
+    arr.forEach(row => {
+      if (!Array.isArray(row) || row.length < 2) return;
+      put(row[0], toNum(row[1]), row.length >= 3 ? pctOf(row[2]) : 0);
+    });
+  } else if (data && typeof data === 'object') {
+    const src = data.prices || data.data || data;
+    if (src && typeof src === 'object') {
+      Object.entries(src).forEach(([k, v]) => {
+        const isObj = v && typeof v === 'object';
+        put(k, isObj ? toNum(v.price) : toNum(v), isObj ? toNum(v.dailyChangePct) : 0);
+      });
+    }
+  }
+
+  // Noktalama farkı eşleştirme (Örn: ALTINS1 <-> ALTIN.S1)
+  const flat = s => String(s).replace(/[^A-Z0-9]/g, '');
+  const byFlat = {};
+  Object.keys(priceMap).forEach(k => { byFlat[flat(k)] = k; });
+  state.portfolios.forEach(pf => (pf.positions || []).forEach(p => {
+    if (!priceMap[p.ticker]) {
+      const k = byFlat[flat(p.ticker)];
+      if (k) priceMap[p.ticker] = priceMap[k];
+    }
+  }));
+
+  kervanLastPull = { codes: raws, priceMap };
+  return { priceMap, fx };
+}
+
+async function syncCloud(action) {
+  const url = (state.sheetsUrl || '').trim();
+  if (!url) { openSettingsModal(); return; }
+  setBadge(action === 'pull' ? 'Çekiliyor...' : 'Kaydediliyor...', 'busy');
+  try {
+    if (action === 'pull') {
+      const res = await fetch(url, { method: 'GET', cache: 'no-store' });
+      const text = await res.text();
+      const data = JSON.parse(text);
+
+      if (data && data.kervanState && typeof data.kervanState === 'object') {
+        state = normalizeState({ ...data.kervanState, sheetsUrl: url });
+      }
+
+      const { priceMap, fx } = parseAppsScriptPayload(data);
+      if (fx.USD > 0) state.fxRates.USD = fx.USD;
+      if (fx.EUR > 0) state.fxRates.EUR = fx.EUR;
+
+      const today = todayISO();
+      let updated = 0;
+      const mine = new Set();
+      state.portfolios.forEach(pf => {
+        (pf.positions || []).forEach(pos => {
+          if (pos.ticker) mine.add(pos.ticker);
+          const hit = priceMap[pos.ticker];
+          if (hit && hit.price > 0) {
+            pos.currentPrice = hit.price;
+            pos.dailyChangePct = hit.dailyChangePct;
+            pos.priceSrc = 'sheet';
+            pos.priceAt = today;
+            updated++;
+          } else if (pos.priceSrc === 'sheet') {
+            pos.priceSrc = '';
+          }
+        });
+      });
+
+      const have = Object.keys(priceMap);
+      const missing = Array.from(mine).filter(t => !priceMap[t]);
+      lastSyncDiagnostic = `Başarılı (${new Date().toLocaleTimeString('tr-TR')})\nSheets satırı: ${have.length} hisse\nPortföyde güncellenen: ${updated} hisse\nUSD: ${state.fxRates.USD} | EUR: ${state.fxRates.EUR}\nBulunamayanlar: ${missing.length ? missing.join(', ') : 'yok'}`;
+
+      saveState();
+      setBadge(`Güncel (${updated})`, 'ok');
+      showToast(`${updated} hisse fiyatı ve kurlar güncellendi.`, 'ok');
+    } else {
+      await fetch(url, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'save_kervan', kervanState: state })
+      });
+      lastSyncDiagnostic = `Buluta gönderildi (${new Date().toLocaleTimeString('tr-TR')}).`;
+      setBadge('Buluta Kaydedildi', 'ok');
+      showToast('Tüm veriler Google Sheets bulutuna gönderildi.', 'ok');
+    }
+  } catch (err) {
+    lastSyncDiagnostic = `Hata: ${err.message}\nNot: Tarayıcı kısıtlaması varsa "Hızlı Fiyat" butonunu kullanabilirsin.`;
+    setBadge('Çekilemedi', 'err');
+    showToast('Fiyat çekilemedi — ayrıntı için rozete tıkla.', 'err');
+  }
+}
+
+// ==================== YEDEKLEME & DIŞA AKTARMA ====================
+function exportBackupJSON() {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `bist_kervan_yedek_${todayISO()}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+function triggerImportJSON() {
+  document.getElementById('jsonImportInput').click();
+}
+function handleImportJSON(e) {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      state = normalizeState(JSON.parse(reader.result));
+      saveState();
+      showToast('JSON yedeği başarıyla yüklendi.', 'ok');
+    } catch (err) {
+      showToast('Geçersiz JSON dosyası.', 'err');
+    }
+  };
+  reader.readAsText(file);
+  e.target.value = '';
+}
+function exportTransactionsCSV() {
+  const header = ['Tarih', 'Portföy', 'Tür', 'Hisse', 'Adet', 'Fiyat', 'Tutar', 'Gerçekleşen K/Z', 'Not'];
+  const rows = state.transactions.map(tx => [
+    tx.date, getPortfolioName(tx.portfolioId), tx.type, tx.ticker,
+    tx.lots, tx.price, tx.total, tx.pnl, (tx.note || '').replaceAll(';', ',')
+  ]);
+  const csv = '\uFEFF' + [header, ...rows].map(r => r.join(';')).join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `bist_kervan_arsiv_${todayISO()}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+// ==================== ANA RENDER & BAŞLATMA ====================
+function renderAll() {
+  renderFxBadges();
+  renderHeaderPortfolioMenu();
+  renderModeStatusStrip();
+  renderTabs();
+  renderViews();
+  renderKPIs();
+  renderPortfolioTable();
+  renderDetailPanel();
+  renderCashAndLogs();
+  if (state.activeTab === 'charts') renderChartsTab();
+}
+
+function initApp() {
+  try {
+    kervanRunAutoDeposits();
+    upsertTodaySnapshotSilent();
+    renderAll();
+  } catch (err) {
+    console.error('BIST Kervan başlatma hatası:', err);
+  }
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initApp);
+} else {
+  initApp();
+}
+</script>
+<script>
+/* BIST Kervan - Yama: Kasa Kutusuna Manuel Nakit Giriş / Çıkış */
+(function () {
+  function kervanNormalizeCashFlows(raw) {
+    if (!raw || !Array.isArray(raw.portfolios)) return;
+    raw.portfolios.forEach(pf => {
+      if (!Array.isArray(pf.cashFlows)) pf.cashFlows = [];
+      pf.cashFlows = pf.cashFlows.map(f => ({
+        id: String(f.id || ('cf_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6))),
+        date: String(f.date || todayISO()),
+        type: f.type === 'OUT' ? 'OUT' : 'IN',
+        amount: toNum(f.amount),
+        note: String(f.note || ''),
+        auto: !!f.auto
+      }));
+    });
+  }
+
+  const __origLoadState = loadState;
+  loadState = function () {
+    const s = __origLoadState();
+    kervanNormalizeCashFlows(s);
+    return s;
+  };
+
+  const __origNormalizeState = normalizeState;
+  normalizeState = function (rawObj) {
+    const s = __origNormalizeState(rawObj);
+    kervanNormalizeCashFlows(s);
+    return s;
+  };
+
+  window.openManualCashFlowModal = function (type) {
+    const pf = getActivePortfolio();
+    const isIn = type === 'IN';
+    openModal(`${pf.name} — Manuel ${isIn ? 'Nakit Girişi' : 'Nakit Çıkışı'}`, `
+      <form onsubmit="submitManualCashFlow(event, '${type}')" class="space-y-3">
+        <div class="text-xs text-slate-400">
+          Mevcut Serbest Nakit Kasa: <strong class="text-white tabular-nums">${fmtTL(pf.cash)}</strong>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Tutar (₺)</label>
+            <input id="mcfAmount" type="text" inputmode="decimal" required placeholder="Örn: 5000"
+              class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white tabular-nums focus:outline-none focus:border-amber-400">
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Tarih</label>
+            <input id="mcfDate" type="date" value="${todayISO()}"
+              class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-amber-400">
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Açıklama <span class="text-slate-500">(isteğe bağlı)</span></label>
+          <input id="mcfNote" type="text" placeholder="Örn: Maaş eklemesi, temettü aktarım dışı, nakit çekim..."
+            class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-amber-400">
+        </div>
+        <button type="submit" class="w-full py-2.5 rounded-xl font-bold transition ${
+          isIn
+            ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+            : 'bg-rose-500 hover:bg-rose-400 text-white'
+        }">
+          ${isIn ? 'Kasaya Nakit Ekle (+)' : 'Kasadan Nakit Çıkar (−)'}
+        </button>
+      </form>
+    `);
+  };
+
+  window.submitManualCashFlow = function (e, type) {
+    e.preventDefault();
+    const pf = getActivePortfolio();
+    const amount = toNum(document.getElementById('mcfAmount')?.value);
+    const date = document.getElementById('mcfDate')?.value || todayISO();
+    const note = (document.getElementById('mcfNote')?.value || '').trim();
+    if (amount <= 0) {
+      showToast('Lütfen sıfırdan büyük bir tutar gir.', 'warn');
+      return;
+    }
+    if (!Array.isArray(pf.cashFlows)) pf.cashFlows = [];
+    pf.cashFlows.push({
+      id: 'cf_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      date,
+      type: type === 'OUT' ? 'OUT' : 'IN',
+      amount,
+      note,
+      auto: false
+    });
+    pf.cash = toNum(pf.cash) + (type === 'OUT' ? -amount : amount);
+    closeModal();
+    saveState();
+    showToast(`${pf.name}: ${type === 'OUT' ? '−' : '+'}${fmtTL(amount)} kasa hareketi kaydedildi.`, 'ok');
+  };
+
+  function injectCashBoxButtons() {
+    const cashBox = document.getElementById('cashBoxAmount');
+    if (!cashBox) return;
+    const card = cashBox.closest('.flex.items-center.justify-between');
+    if (!card || card.querySelector('[data-manual-cash-btns="1"]')) return;
+
+    const editBtn = card.querySelector('button[onclick^="openCashEditModal"]');
+    const wrap = document.createElement('div');
+    wrap.setAttribute('data-manual-cash-btns', '1');
+    wrap.className = 'flex items-center gap-1.5 flex-wrap justify-end';
+    wrap.innerHTML = `
+      <button type="button" onclick="openManualCashFlowModal('IN')"
+        class="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 transition flex items-center gap-1"
+        title="Kasaya manuel nakit girişi ekle">
+        <i class="fa-solid fa-plus text-[10px]"></i>
+        <span>Giriş</span>
+      </button>
+      <button type="button" onclick="openManualCashFlowModal('OUT')"
+        class="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/35 transition flex items-center gap-1"
+        title="Kasadan manuel nakit çıkışı yap">
+        <i class="fa-solid fa-minus text-[10px]"></i>
+        <span>Çıkış</span>
+      </button>
+    `;
+
+    if (editBtn && editBtn.parentElement === card) {
+      card.insertBefore(wrap, editBtn);
+    } else {
+      card.appendChild(wrap);
+    }
+  }
+
+  const __origRenderCashAndLogs = renderCashAndLogs;
+  renderCashAndLogs = function () {
+    __origRenderCashAndLogs();
+    injectCashBoxButtons();
+  };
+
+  if (typeof state !== 'undefined') {
+    kervanNormalizeCashFlows(state);
+    renderCashAndLogs();
+  }
+})();
+</script>
+<script>
+/* BIST Kervan - Yama: Alım ve Satışta Nakit Kasa Uyarısı */
+(function () {
+  function ensureCashAlertBox(form, id) {
+    if (!form) return null;
+    let box = form.querySelector('#' + id);
+    if (!box) {
+      box = document.createElement('div');
+      box.id = id;
+      box.className = 'hidden text-xs rounded-xl px-3 py-2 border';
+      const submitBtn = form.querySelector('button[type="submit"]');
+      if (submitBtn) form.insertBefore(box, submitBtn);
+      else form.appendChild(box);
+    }
+    return box;
+  }
+
+  function updateBuyCashWarning() {
+    const pf = getActivePortfolio();
+    const form = document.querySelector('#modalBody form[onsubmit^="submitAddPosition"]');
+    if (!form) return;
+    const price = toNum(document.getElementById('mBuyPrice')?.value);
+    const lots = toNum(document.getElementById('mBuyLots')?.value);
+    const deduct = !!document.getElementById('mDeductCash')?.checked;
+    const box = ensureCashAlertBox(form, 'kervanBuyCashAlert');
+    if (!box) return;
+
+    const total = price * lots;
+    const cash = toNum(pf.cash);
+
+    if (total > 0 && deduct && total > cash) {
+      const eksik = total - cash;
+      box.className = 'text-xs rounded-xl px-3 py-2 border bg-rose-500/10 border-rose-500/40 text-rose-200';
+      box.innerHTML = `<i class="fa-solid fa-triangle-exclamation mr-1.5 text-rose-400"></i>Alım tutarı (<strong>${fmtTL(total)}</strong>), mevcut nakit kasadan (<strong>${fmtTL(cash)}</strong>) <strong>${fmtTL(eksik)}</strong> fazla. İşlem sonunda kasa eksiye düşer.`;
+      box.classList.remove('hidden');
+    } else if (total > 0 && !deduct && total > cash) {
+      box.className = 'text-xs rounded-xl px-3 py-2 border bg-amber-500/10 border-amber-500/35 text-amber-200';
+      box.innerHTML = `<i class="fa-solid fa-circle-info mr-1.5 text-amber-400"></i>Bilgi: Alım tutarı (<strong>${fmtTL(total)}</strong>) kasadaki nakitten (<strong>${fmtTL(cash)}</strong>) yüksek; "kasadan düş" seçili olmadığı için kasa değişmeyecek.`;
+      box.classList.remove('hidden');
+    } else {
+      box.classList.add('hidden');
+      box.innerHTML = '';
+    }
+  }
+
+  function updateSellLotsWarning(maxLots) {
+    const form = document.querySelector('#modalBody form[onsubmit^="submitSell"]');
+    if (!form) return;
+    const sellLots = toNum(document.getElementById('sLots')?.value);
+    const sellPrice = toNum(document.getElementById('sPrice')?.value);
+    const box = ensureCashAlertBox(form, 'kervanSellInfoBox');
+    if (!box) return;
+
+    if (sellLots > maxLots) {
+      box.className = 'text-xs rounded-xl px-3 py-2 border bg-rose-500/10 border-rose-500/40 text-rose-200';
+      box.innerHTML = `<i class="fa-solid fa-triangle-exclamation mr-1.5 text-rose-400"></i>Satış adedi (<strong>${fmtNum(sellLots, 0)} lot</strong>), eldeki miktardan (<strong>${fmtNum(maxLots, 0)} lot</strong>) fazla olamaz.`;
+      box.classList.remove('hidden');
+    } else if (sellLots > 0 && sellPrice > 0) {
+      box.className = 'text-xs rounded-xl px-3 py-2 border bg-emerald-500/10 border-emerald-500/30 text-emerald-200';
+      box.innerHTML = `<i class="fa-solid fa-coins mr-1.5 text-emerald-400"></i>Satış sonrası kasaya girecek tahmini nakit: <strong class="tabular-nums">${fmtTL(sellLots * sellPrice)}</strong>.`;
+      box.classList.remove('hidden');
+    } else {
+      box.classList.add('hidden');
+      box.innerHTML = '';
+    }
+  }
+
+  const __origOpenAddPositionModal = openAddPositionModal;
+  openAddPositionModal = function () {
+    __origOpenAddPositionModal();
+    setTimeout(() => {
+      ['mBuyPrice', 'mBuyLots', 'mDeductCash'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) {
+          el.addEventListener('input', updateBuyCashWarning);
+          el.addEventListener('change', updateBuyCashWarning);
+        }
+      });
+      updateBuyCashWarning();
+    }, 10);
+  };
+
+  const __origOpenSellModal = openSellModal;
+  openSellModal = function (posId) {
+    __origOpenSellModal(posId);
+    const pf = getActivePortfolio();
+    const pos = pf.positions.find(p => p.id === posId);
+    const maxLots = pos ? toNum(pos.lots) : 0;
+    setTimeout(() => {
+      ['sLots', 'sPrice'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) {
+          el.addEventListener('input', () => updateSellLotsWarning(maxLots));
+          el.addEventListener('change', () => updateSellLotsWarning(maxLots));
+        }
+      });
+      updateSellLotsWarning(maxLots);
+    }, 10);
+  };
+})();
+</script>
+<script>
+/* BIST Kervan - Yama: Nakit Giriş/Çıkış Açıklamasını Düzenleme */
+(function () {
+  window.editCashFlowNoteInline = function (flowId) {
+    const pf = getActivePortfolio();
+    const list = Array.isArray(pf.cashFlows) ? pf.cashFlows : [];
+    const flow = list.find(x => x.id === flowId);
+    if (!flow) return;
+
+    openModal(`${pf.name} — Nakit Hareket Açıklaması`, `
+      <form onsubmit="submitCashFlowNoteInline(event, '${flow.id}')" class="space-y-3">
+        <div class="text-xs text-slate-400 flex flex-wrap gap-2">
+          <span class="px-1.5 py-0.5 rounded font-semibold ${
+            flow.type === 'OUT' ? 'bg-rose-500/15 text-rose-300' : 'bg-emerald-500/15 text-emerald-300'
+          }">${flow.type === 'OUT' ? 'ÇIKIŞ' : 'GİRİŞ'}</span>
+          <strong class="text-white tabular-nums">${fmtTL(flow.amount)}</strong>
+          <span>• ${fmtDateTR(flow.date)}</span>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Açıklama</label>
+          <input id="cfEditNoteInput" type="text" value="${escapeAttr(flow.note || '')}"
+            placeholder="Açıklama gir veya boş bırak..."
+            class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-amber-400">
+        </div>
+        <div class="flex gap-2">
+          <button type="button" onclick="closeModal()"
+            class="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold">Vazgeç</button>
+          <button type="submit"
+            class="flex-1 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold">Açıklamayı Kaydet</button>
+        </div>
+      </form>
+    `);
+
+    setTimeout(() => {
+      const inp = document.getElementById('cfEditNoteInput');
+      if (inp) { inp.focus(); inp.select(); }
+    }, 20);
+  };
+
+  window.submitCashFlowNoteInline = function (e, flowId) {
+    e.preventDefault();
+    const pf = getActivePortfolio();
+    const list = Array.isArray(pf.cashFlows) ? pf.cashFlows : [];
+    const flow = list.find(x => x.id === flowId);
+    if (!flow) return;
+
+    flow.note = (document.getElementById('cfEditNoteInput')?.value || '').trim();
+    closeModal();
+    saveState(true);
+    showToast('Nakit hareket açıklaması güncellendi.', 'ok');
+  };
+
+  function injectCashFlowEditButtons() {
+    const cfCard = document.getElementById('cashFlowCard');
+    if (!cfCard) return;
+    const pf = getActivePortfolio();
+    const flows = (pf.cashFlows || []).slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    const delButtons = cfCard.querySelectorAll('button[onclick^="kervanDeleteCashFlow"]');
+
+    delButtons.forEach((delBtn, idx) => {
+      const flow = flows[idx];
+      if (!flow || delBtn.parentElement?.querySelector('[data-cf-edit-btn="1"]')) return;
+
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.setAttribute('data-cf-edit-btn', '1');
+      editBtn.onclick = () => window.editCashFlowNoteInline(flow.id);
+      editBtn.title = 'Açıklamayı düzenle';
+      editBtn.className = 'p-1 text-slate-400 hover:text-sky-300 transition';
+      editBtn.innerHTML = '<i class="fa-solid fa-pen text-[11px]"></i>';
+
+      delBtn.parentElement.insertBefore(editBtn, delBtn);
+    });
+  }
+
+  const __origRenderCashAndLogsNote = renderCashAndLogs;
+  renderCashAndLogs = function () {
+    __origRenderCashAndLogsNote();
+    injectCashFlowEditButtons();
+  };
+
+  if (typeof renderCashAndLogs === 'function' && document.getElementById('cashFlowCard')) {
+    injectCashFlowEditButtons();
+  }
+})();
+</script>
+<script>
+/* BIST Kervan - Yama: Apps Script PROANALIZ_DB & saveState Tam Uyum */
+(function () {
+  function buildLoadStateUrl(baseUrl) {
+    const sep = baseUrl.includes('?') ? '&' : '?';
+    return `${baseUrl}${sep}action=loadState&_t=${Date.now()}`;
+  }
+
+  window.syncCloud = async function (action) {
+    const url = (state.sheetsUrl || '').trim();
+    if (!url) {
+      openSettingsModal();
+      return;
+    }
+
+    setBadge(action === 'pull' ? 'Çekiliyor...' : 'Kaydediliyor...', 'busy');
+    try {
+      if (action === 'pull') {
+        const priceSep = url.includes('?') ? '&' : '?';
+        const [priceRes, dbRes] = await Promise.all([
+          fetch(`${url}${priceSep}_t=${Date.now()}`, { method: 'GET', cache: 'no-store' }),
+          fetch(buildLoadStateUrl(url), { method: 'GET', cache: 'no-store' }).catch(() => null)
+        ]);
+
+        const priceData = JSON.parse(await priceRes.text());
+        let dbPayload = null;
+        if (dbRes && dbRes.ok) {
+          try { dbPayload = JSON.parse(await dbRes.text()); } catch (e) {}
+        }
+
+        const remoteState = (dbPayload && dbPayload.ok && dbPayload.state && typeof dbPayload.state === 'object')
+          ? dbPayload.state
+          : ((priceData && priceData.kervanState && typeof priceData.kervanState === 'object')
+            ? priceData.kervanState
+            : null);
+
+        if (remoteState) {
+          state = normalizeState({ ...remoteState, sheetsUrl: url });
+        }
+
+        const { priceMap, fx } = parseAppsScriptPayload(priceData);
+        if (fx.USD > 0) state.fxRates.USD = fx.USD;
+        if (fx.EUR > 0) state.fxRates.EUR = fx.EUR;
+
+        const today = todayISO();
+        let updated = 0;
+        const mine = new Set();
+
+        state.portfolios.forEach(pf => {
+          (pf.positions || []).forEach(pos => {
+            if (pos.ticker) mine.add(pos.ticker);
+            const hit = priceMap[pos.ticker];
+            if (hit && hit.price > 0) {
+              pos.currentPrice = hit.price;
+              pos.dailyChangePct = hit.dailyChangePct;
+              pos.priceSrc = 'sheet';
+              pos.priceAt = today;
+              updated++;
+            } else if (pos.priceSrc === 'sheet') {
+              pos.priceSrc = '';
+            }
+          });
+        });
+
+        const have = Object.keys(priceMap);
+        const missing = Array.from(mine).filter(t => !priceMap[t]);
+        const snapCount = (state.snapshots || []).length;
+
+        lastSyncDiagnostic =
+          `Başarılı (${new Date().toLocaleTimeString('tr-TR')})\n` +
+          `PROANALIZ_DB Durumu: ${remoteState ? 'Okundu (' + snapCount + ' Z-Raporu)' : 'Boş / Yok'}\n` +
+          `Fiyat Sayfası Satırı: ${have.length} hisse\n` +
+          `Portföyde Güncellenen: ${updated} hisse\n` +
+          `USD: ${state.fxRates.USD} | EUR: ${state.fxRates.EUR}\n` +
+          `Bulunamayanlar: ${missing.length ? missing.join(', ') : 'yok'}`;
+
+        saveState();
+        setBadge(`Güncel (${updated})`, 'ok');
+        showToast(`${updated} hisse fiyatı ve kurlar güncellendi.`, 'ok');
+      } else {
+        upsertTodaySnapshotSilent();
+        await fetch(url, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action: 'saveState', state })
+        });
+        lastSyncDiagnostic = `PROANALIZ_DB'ye kaydedildi (${new Date().toLocaleTimeString('tr-TR')}).`;
+        setBadge('Buluta Kaydedildi', 'ok');
+        showToast('Tüm veriler ve Z-Raporları PROANALIZ_DB bulutuna gönderildi.', 'ok');
+      }
+    } catch (err) {
+      lastSyncDiagnostic = `Hata: ${err.message}\nNot: Tarayıcı kısıtlaması varsa "Hızlı Fiyat" butonunu kullanabilirsin.`;
+      setBadge('Çekilemedi', 'err');
+      showToast('Senkronizasyon hatası — ayrıntı için rozete tıkla.', 'err');
+    }
+  };
+})();
+</script>
+<script>
+/* BIST Kervan - PWA & Mobil Uygulama Yaması */
+(function () {
+  function ensureMeta(name, content) {
+    let m = document.querySelector(`meta[name="${name}"]`);
+    if (!m) {
+      m = document.createElement('meta');
+      m.setAttribute('name', name);
+      document.head.appendChild(m);
+    }
+    m.setAttribute('content', content);
+  }
+
+  // iOS Safari ve genel mobil tam ekran ayarları
+  ensureMeta('theme-color', '#0b0f17');
+  ensureMeta('mobile-web-app-capable', 'yes');
+  ensureMeta('apple-mobile-web-app-capable', 'yes');
+  ensureMeta('apple-mobile-web-app-status-bar-style', 'black-translucent');
+  ensureMeta('apple-mobile-web-app-title', 'BIST Kervan');
+
+  // SVG uygulama ikonu (hem manifest hem apple-touch-icon için)
+  const svgIcon = `
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+      <rect width="512" height="512" rx="112" fill="#0b0f17"/>
+      <rect x="24" y="24" width="464" height="464" rx="92" fill="none" stroke="#f59e0b" stroke-opacity="0.45" stroke-width="8"/>
+      <path d="M128 332 L216 244 L276 292 L384 176" fill="none" stroke="#f59e0b" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="384" cy="176" r="24" fill="#10b981"/>
+      <text x="256" y="424" text-anchor="middle" fill="#f8fafc" font-family="Inter, Arial, sans-serif" font-size="64" font-weight="800">BIST</text>
+    </svg>
+  `.trim();
+  const iconDataUrl = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svgIcon)));
+
+  let appleIcon = document.querySelector('link[rel="apple-touch-icon"]');
+  if (!appleIcon) {
+    appleIcon = document.createElement('link');
+    appleIcon.rel = 'apple-touch-icon';
+    document.head.appendChild(appleIcon);
+  }
+  appleIcon.href = iconDataUrl;
+
+  // Dinamik Web App Manifest
+  const manifestObj = {
+    name: 'BIST Kervan — Portföy, Emir Planı & Z-Raporu',
+    short_name: 'BIST Kervan',
+    description: '3 Portföy, Alım/Satış Emir Planı, 2027 Düzenli Alım ve Gün Sonu Z-Raporu',
+    start_url: './',
+    display: 'standalone',
+    orientation: 'portrait-primary',
+    background_color: '#0b0f17',
+    theme_color: '#0b0f17',
+    icons: [
+      { src: iconDataUrl, sizes: '192x192', type: 'image/svg+xml', purpose: 'any maskable' },
+      { src: iconDataUrl, sizes: '512x512', type: 'image/svg+xml', purpose: 'any maskable' }
+    ]
+  };
+  const manifestBlob = new Blob([JSON.stringify(manifestObj)], { type: 'application/manifest+json' });
+  const manifestUrl = URL.createObjectURL(manifestBlob);
+  let manifestLink = document.querySelector('link[rel="manifest"]');
+  if (!manifestLink) {
+    manifestLink = document.createElement('link');
+    manifestLink.rel = 'manifest';
+    document.head.appendChild(manifestLink);
+  }
+  manifestLink.href = manifestUrl;
+
+  // Service Worker kaydı (yalnızca http/https üzerinde çalışır; file:// protokolünde sessizce atlanır)
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.protocol === 'http:')) {
+    const swCode = `
+      const CACHE_NAME = 'bist-kervan-pwa-v1';
+      self.addEventListener('install', (e) => {
+        self.skipWaiting();
+        e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(['./']).catch(() => {})));
+      });
+      self.addEventListener('activate', (e) => {
+        e.waitUntil(
+          caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+        );
+        self.clients.claim();
+      });
+      self.addEventListener('fetch', (e) => {
+        if (e.request.method !== 'GET') return;
+        const url = new URL(e.request.url);
+        if (url.origin !== self.location.origin) return;
+        e.respondWith(
+          fetch(e.request)
+            .then((res) => {
+              const copy = res.clone();
+              caches.open(CACHE_NAME).then((c) => c.put(e.request, copy)).catch(() => {});
+              return res;
+            })
+            .catch(() => caches.match(e.request))
+        );
+      });
+    `;
+    const swBlob = new Blob([swCode], { type: 'application/javascript' });
+    const swUrl = URL.createObjectURL(swBlob);
+    navigator.serviceWorker.register(swUrl).catch(() => {});
+  }
+
+  // Mobil kurulum butonunu başlığa ekle (kurulu değilse ve destekleniyorsa)
+  let deferredPrompt = null;
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+    renderInstallButton();
+  });
+
+  function isStandaloneMode() {
+    return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  }
+
+  window.triggerMobileInstall = async function () {
+    if (deferredPrompt) {
+      deferredPrompt.prompt();
+      const choice = await deferredPrompt.userChoice.catch(() => null);
+      deferredPrompt = null;
+      const btn = document.getElementById('pwaInstallBtn');
+      if (btn) btn.remove();
+      if (choice && choice.outcome === 'accepted') {
+        showToast('BIST Kervan ana ekrana eklendi.', 'ok');
+      }
+      return;
+    }
+
+    const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    openModal('Mobilde Uygulama Olarak Kullan', `
+      <div class="space-y-3 text-xs text-slate-300 leading-relaxed">
+        ${isIOS ? `
+          <div class="bg-slate-900/80 border border-borderline rounded-xl p-3 space-y-1.5">
+            <div class="font-bold text-amber-300">iPhone / iPad (Safari) Kurulumu:</div>
+            <p>1. Safari alt çubuğundaki <strong>Paylaş</strong> (<i class="fa-solid fa-arrow-up-from-bracket"></i>) simgesine dokun.</p>
+            <p>2. Aşağı kaydırıp <strong>Ana Ekrana Ekle</strong> seçeneğini seç ve <strong>Ekle</strong>'ye bas.</p>
+          </div>
+        ` : `
+          <div class="bg-slate-900/80 border border-borderline rounded-xl p-3 space-y-1.5">
+            <div class="font-bold text-amber-300">Android (Chrome) Kurulumu:</div>
+            <p>1. Dosyayı HTTPS bir adres/yayın üzerinden aç (veya sağ üstteki <strong>⋮</strong> menüsüne dokun).</p>
+            <p>2. <strong>Ana ekrana ekle</strong> veya <strong>Uygulamayı yükle</strong> seçeneğine bas.</p>
+          </div>
+        `}
+        <div class="bg-sky-500/10 border border-sky-500/30 rounded-xl p-3 text-sky-200">
+          <strong>Veri Eşitleme İpucu:</strong> Mobilde ilk açılışta verilerini getirmek için üstteki <strong>Fiyat / Çek</strong> butonuna (bulut kaydı varsa) basabilir veya bilgisayardan indirdiğin <strong>JSON Yedek</strong> dosyasını <strong>Grafikler > JSON Yükle</strong> ile içe aktarabilirsin.
+        </div>
+      </div>
+    `);
+  };
+
+  function renderInstallButton() {
+    if (isStandaloneMode() || document.getElementById('pwaInstallBtn')) return;
+    const grp = document.querySelector('header > div > div:last-child');
+    if (!grp) return;
+    const btn = document.createElement('button');
+    btn.id = 'pwaInstallBtn';
+    btn.type = 'button';
+    btn.onclick = window.triggerMobileInstall;
+    btn.className = 'px-2.5 py-2 sm:py-1.5 rounded-xl text-xs font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950 transition flex items-center gap-1';
+    btn.title = 'Ana ekrana uygulama olarak ekle';
+    btn.innerHTML = '<i class="fa-solid fa-mobile-screen-button"></i><span class="hidden sm:inline">Uygulama Yap</span>';
+    grp.prepend(btn);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', renderInstallButton);
+  } else {
+    renderInstallButton();
+  }
+})();
+</script>
+</body>
+</html>
