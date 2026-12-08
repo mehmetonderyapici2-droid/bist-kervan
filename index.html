@@ -3975,5 +3975,984 @@ if (document.readyState === 'loading') {
   }
 })();
 </script>
+<script>
+/* BIST Kervan - Tek Parça Temiz Güncelleme: XU100/XU30 + 3. Kart Günlük K/Z + Sade DCA Matrisi */
+(function () {
+  // 1. Gereksiz üst alt-başlığı kaldır
+  const oldSub = Array.from(document.querySelectorAll('header p')).find(p =>
+    (p.textContent || '').includes('Alım/Satış Emir Planı')
+  );
+  if (oldSub) oldSub.remove();
+
+  // 2. E-Tablo'dan XU100/X100 ve XU30/X30 fiyat + günlük % değişim verisini yakala
+  if (typeof window.parseAppsScriptPayload === 'function') {
+    const origParse = window.parseAppsScriptPayload;
+    window.parseAppsScriptPayload = function (data) {
+      const res = origParse.apply(this, arguments);
+      state.indices = state.indices || {};
+
+      const extractIdx = (rawCode, price, pct) => {
+        const c = kervanCode(rawCode).replace(/[^A-Z0-9]/g, '');
+        if (!(price > 0)) return;
+        if (c === 'XU100' || c === 'X100' || c === 'BIST100') {
+          state.indices.XU100 = { price, pct };
+        } else if (c === 'XU030' || c === 'XU30' || c === 'X30' || c === 'BIST30') {
+          state.indices.XU30 = { price, pct };
+        }
+      };
+
+      const pctOf = v => {
+        if (typeof v === 'string' && v.includes('%')) return toNum(v.replace('%', ''));
+        const n = toNum(v);
+        return Math.abs(n) <= 0.5 ? n * 100 : n;
+      };
+
+      const arr = Array.isArray(data) ? data : (Array.isArray(data?.prices) ? data.prices : null);
+      if (arr) {
+        arr.forEach(r => {
+          if (Array.isArray(r) && r.length >= 2) {
+            extractIdx(r[0], toNum(r[1]), r.length >= 3 ? pctOf(r[2]) : 0);
+          }
+        });
+      } else if (data && typeof data === 'object') {
+        const src = data.prices || data.data || data;
+        if (src && typeof src === 'object') {
+          Object.entries(src).forEach(([k, v]) => {
+            const isObj = v && typeof v === 'object';
+            extractIdx(k, isObj ? toNum(v.price) : toNum(v), isObj ? toNum(v.dailyChangePct ?? v.pct) : 0);
+          });
+        }
+      }
+      return res;
+    };
+  }
+
+  // 3. Kurların yanına XU100 ve XU30 rozetlerini ekle
+  const origRenderFx = window.renderFxBadges;
+  window.renderFxBadges = function () {
+    if (typeof origRenderFx === 'function') origRenderFx();
+    const wrap = document.getElementById('fxBadgesWrap');
+    if (!wrap) return;
+
+    const x100 = state.indices?.XU100;
+    const x30 = state.indices?.XU30;
+    const mkBadge = (label, item) => {
+      if (!item || !(item.price > 0)) {
+        return `<span class="text-[11px] px-2 py-0.5 rounded-full bg-slate-800/90 border border-slate-700 text-slate-400 tabular-nums font-medium">${label}: —</span>`;
+      }
+      const pos = toNum(item.pct) >= 0;
+      const pctHtml = toNum(item.pct) !== 0
+        ? ` <span class="${pos ? 'text-emerald-400' : 'text-rose-400'}">(${pos ? '+' : ''}${fmtNum(item.pct, 2)}%)</span>`
+        : '';
+      return `<span class="text-[11px] px-2 py-0.5 rounded-full bg-slate-800/90 border border-slate-700 text-slate-200 tabular-nums font-medium">${label}: <strong class="text-white">${fmtNum(item.price, 2)}</strong>${pctHtml}</span>`;
+    };
+
+    wrap.className = 'flex items-center gap-1.5 flex-wrap';
+    wrap.insertAdjacentHTML('beforeend', mkBadge('XU100', x100) + mkBadge('XU30', x30));
+  };
+
+  // 4. 3. KPI Kartını (Gerçekleşen K/Z + Temettü) null hatası vermeden Günlük Kâr/Zarar yap
+  const origRenderKPIs = window.renderKPIs;
+  window.renderKPIs = function () {
+    if (typeof origRenderKPIs === 'function') origRenderKPIs();
+
+    // Varsa eski yatay şeridi kaldır
+    const oldStrip = document.getElementById('kervanDailyPnlStrip');
+    if (oldStrip) oldStrip.remove();
+
+    const pf = getActivePortfolio();
+    if (!pf) return;
+
+    let dailyPnl = 0, prevBase = 0;
+    (pf.positions || []).forEach(pos => {
+      const c = calcPosition(pos);
+      const pct = toNum(pos.dailyChangePct);
+      if (c.marketVal > 0 && pct !== 0 && Math.abs(100 + pct) > 0.001) {
+        const prev = c.marketVal / (1 + pct / 100);
+        dailyPnl += (c.marketVal - prev);
+        prevBase += prev;
+      }
+    });
+    const dailyPct = prevBase > 0 ? (dailyPnl / prevBase) * 100 : 0;
+    const isPos = dailyPnl >= 0;
+
+    const realValEl = document.getElementById('kpiRealized');
+    const realSubEl = document.getElementById('kpiRealizedSub');
+    if (realValEl && realValEl.parentElement) {
+      const titleEl = realValEl.parentElement.querySelector('.text-xs');
+      if (titleEl) titleEl.textContent = 'Günlük Kâr / Zarar';
+      realValEl.textContent = `${isPos ? '+' : ''}${fmtTL(dailyPnl)}`;
+      realValEl.className = `text-lg sm:text-xl font-bold tabular-nums mt-1 ${isPos ? 'text-emerald-400' : 'text-rose-400'}`;
+    }
+    if (realSubEl) {
+      realSubEl.textContent = `${isPos ? '+' : ''}${fmtNum(dailyPct, 2)}% • Hisse günlük`;
+      realSubEl.className = `text-[11px] font-medium tabular-nums mt-0.5 ${isPos ? 'text-emerald-400/90' : 'text-rose-400/90'}`;
+    }
+  };
+
+  // 5. Uzun Vade Aylık Düzenli Alım Matrisi (Halka Arzlar Hariç, HA Rozeti Yok, Eşit Dağıtımlı)
+  const MONTHS_TR = [
+    { key: '01', label: 'OCAK' }, { key: '02', label: 'ŞUBAT' }, { key: '03', label: 'MART' },
+    { key: '04', label: 'NİSAN' }, { key: '05', label: 'MAYIS' }, { key: '06', label: 'HAZİRAN' },
+    { key: '07', label: 'TEMMUZ' }, { key: '08', label: 'AĞUSTOS' }, { key: '09', label: 'EYLÜL' },
+    { key: '10', label: 'EKİM' }, { key: '11', label: 'KASIM' }, { key: '12', label: 'ARALIK' }
+  ];
+
+  function ensureMatrix(pf) {
+    if (!pf.dcaMatrix || typeof pf.dcaMatrix !== 'object') {
+      pf.dcaMatrix = { startMonthIdx: 4, visibleCount: 6, rows: {} };
+    }
+    if (!pf.dcaMatrix.rows || typeof pf.dcaMatrix.rows !== 'object') pf.dcaMatrix.rows = {};
+    return pf.dcaMatrix;
+  }
+
+  function getCoreTickers(pf) {
+    return (pf.positions || [])
+      .filter(p => p && p.bucket !== 'ipo' && p.ticker)
+      .map(p => String(p.ticker).trim().toUpperCase());
+  }
+
+  function getMatrixRow(mx, sym) {
+    if (!mx.rows[sym] || typeof mx.rows[sym] !== 'object') {
+      mx.rows[sym] = { months: {}, refPrice: '', note: '' };
+    }
+    if (!mx.rows[sym].months) mx.rows[sym].months = {};
+    MONTHS_TR.forEach(m => {
+      if (!mx.rows[sym].months[m.key]) {
+        mx.rows[sym].months[m.key] = { status: 'planned', amount: 0 };
+      }
+    });
+    return mx.rows[sym];
+  }
+
+  window.kervanMatrixBudgetInput = function (val) {
+    const pf = getActivePortfolio();
+    pf.monthlyBudget = Math.max(0, toNum(val));
+    saveState(true);
+  };
+
+  window.kervanMatrixDistribute = function () {
+    const pf = getActivePortfolio();
+    const mx = ensureMatrix(pf);
+    const syms = getCoreTickers(pf);
+    const budget = toNum(pf.monthlyBudget);
+    if (!syms.length) { showToast('Dağıtılacak rutin hisse bulunamadı.', 'warn'); return; }
+    if (budget <= 0) { showToast('Önce Aylık Bütçe (₺) gir.', 'warn'); return; }
+
+    const perStock = Math.round(budget / syms.length);
+    syms.forEach(sym => {
+      const r = getMatrixRow(mx, sym);
+      MONTHS_TR.forEach(m => {
+        if (r.months[m.key].status !== 'done') {
+          r.months[m.key] = { status: 'planned', amount: perStock };
+        }
+      });
+    });
+    saveState(true);
+    showToast(`${syms.length} hisseye aylık ${fmtNum(perStock, 0)} ₺ eşit dağıtıldı.`, 'ok');
+  };
+
+  window.kervanMatrixToggle = function (sym, mKey) {
+    const pf = getActivePortfolio();
+    const mx = ensureMatrix(pf);
+    const r = getMatrixRow(mx, sym);
+    const c = r.months[mKey];
+    if (c.status === 'done') {
+      c.status = 'planned';
+    } else {
+      c.status = 'done';
+    }
+    saveState(true);
+  };
+
+  window.kervanMatrixEdit = function (e, sym, mKey) {
+    if (e) e.stopPropagation();
+    const pf = getActivePortfolio();
+    const mx = ensureMatrix(pf);
+    const r = getMatrixRow(mx, sym);
+    const c = r.months[mKey];
+    const ans = prompt(`${sym} — ${mKey}. Ay tutarı (₺) veya "+" (Alındı):`, c.status === 'done' ? '+' : String(toNum(c.amount) || 0));
+    if (ans === null) return;
+    const t = ans.trim();
+    if (t === '+') {
+      c.status = 'done';
+    } else {
+      c.status = 'planned';
+      c.amount = Math.max(0, toNum(t));
+    }
+    saveState(true);
+  };
+
+  window.kervanMatrixMeta = function (sym, field, val) {
+    const pf = getActivePortfolio();
+    const mx = ensureMatrix(pf);
+    getMatrixRow(mx, sym)[field] = val;
+    saveState(true);
+  };
+
+  window.kervanMatrixShift = function (delta) {
+    const pf = getActivePortfolio();
+    const mx = ensureMatrix(pf);
+    const count = mx.visibleCount || 6;
+    mx.startMonthIdx = Math.min(12 - count, Math.max(0, (mx.startMonthIdx || 0) + delta));
+    saveState(true);
+  };
+
+  window.kervanMatrixRange = function () {
+    const pf = getActivePortfolio();
+    const mx = ensureMatrix(pf);
+    mx.visibleCount = mx.visibleCount === 12 ? 6 : 12;
+    if (mx.visibleCount === 12) mx.startMonthIdx = 0;
+    saveState(true);
+  };
+
+  function renderCleanDcaMatrix() {
+    const pf = getActivePortfolio();
+    let card = document.getElementById('kervanDcaMatrixCard');
+    const detailPanel = document.getElementById('selectedDetailPanel');
+    const detailDivider = document.getElementById('detailDividerLabel')?.parentElement;
+
+    if (!pf || pf.mode !== 'longterm') {
+      if (card) card.remove();
+      if (detailPanel) detailPanel.style.display = '';
+      if (detailDivider) detailDivider.style.display = '';
+      return;
+    }
+
+    // Uzun vade portföylerde eski tekil hisse detay/2027 plan kutusunu gizle
+    if (detailPanel) detailPanel.style.display = 'none';
+    if (detailDivider) detailDivider.style.display = 'none';
+
+    const tableWrap = document.getElementById('portfolioTableBody')?.closest('.bg-cardbg');
+    if (!tableWrap) return;
+
+    if (!card) {
+      card = document.createElement('section');
+      card.id = 'kervanDcaMatrixCard';
+      card.className = 'bg-cardbg border border-borderline rounded-2xl p-4 shadow-lg shadow-black/20 space-y-3';
+      tableWrap.insertAdjacentElement('afterend', card);
+    }
+
+    const mx = ensureMatrix(pf);
+    const count = mx.visibleCount || 6;
+    const start = Math.min(12 - count, Math.max(0, mx.startMonthIdx || 0));
+    const months = MONTHS_TR.slice(start, start + count);
+    const syms = getCoreTickers(pf);
+    const budget = toNum(pf.monthlyBudget);
+    const perStock = (budget > 0 && syms.length > 0) ? Math.round(budget / syms.length) : 0;
+
+    const colTotals = {};
+    months.forEach(m => { colTotals[m.key] = 0; });
+
+    const rowsHtml = syms.map(sym => {
+      const r = getMatrixRow(mx, sym);
+      const cells = months.map(m => {
+        const c = r.months[m.key];
+        const done = c.status === 'done';
+        const amt = toNum(c.amount);
+        if (!done && amt > 0) colTotals[m.key] += amt;
+        return `
+          <td onclick="kervanMatrixToggle('${escapeAttr(sym)}','${m.key}')"
+              class="px-2 py-2 text-center border-r border-borderline/60 cursor-pointer select-none hover:bg-amber-500/10 whitespace-nowrap">
+            ${done
+              ? `<span class="inline-flex items-center justify-center w-6 h-6 rounded-md bg-emerald-500/20 text-emerald-400 font-extrabold text-sm">+</span>`
+              : `<span class="tabular-nums text-xs font-semibold ${amt > 0 ? 'text-slate-200' : 'text-slate-500'}">${amt > 0 ? fmtNum(amt, 0) : '—'}</span>`
+            }
+            <button type="button" onclick="kervanMatrixEdit(event,'${escapeAttr(sym)}','${m.key}')"
+                    class="ml-1 text-[11px] text-amber-300/80 hover:text-amber-200 align-middle" title="Tutarı düzenle">✎</button>
+          </td>
+        `;
+      }).join('');
+
+      return `
+        <tr class="border-b border-borderline/50 hover:bg-slate-900/40">
+          <td class="px-3 py-2 font-bold text-white text-xs sticky left-0 bg-cardbg z-10 border-r border-borderline whitespace-nowrap">${escapeHtml(sym)}</td>
+          ${cells}
+          <td class="px-2 py-1.5 border-r border-borderline/60">
+            <input type="text" value="${escapeAttr(r.refPrice || '')}"
+                   onchange="kervanMatrixMeta('${escapeAttr(sym)}','refPrice',this.value)"
+                   placeholder="Seviye"
+                   class="w-20 bg-slate-900/70 border border-borderline/80 rounded-lg px-2 py-1 text-right text-xs text-amber-300 tabular-nums" />
+          </td>
+          <td class="px-2 py-1.5">
+            <input type="text" value="${escapeAttr(r.note || '')}"
+                   onchange="kervanMatrixMeta('${escapeAttr(sym)}','note',this.value)"
+                   placeholder="Günlükten takip et..."
+                   class="w-44 bg-slate-900/70 border border-borderline/80 rounded-lg px-2 py-1 text-xs text-slate-200" />
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    const footHtml = months.map(m => `
+      <td class="px-2 py-2 text-center font-bold text-xs text-amber-300 tabular-nums border-r border-borderline/60 whitespace-nowrap">
+        ${fmtNum(colTotals[m.key], 0)} ₺
+      </td>
+    `).join('');
+
+    card.innerHTML = `
+      <div class="bg-slate-900/80 border border-amber-500/30 rounded-xl px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="font-bold text-amber-300">Aylık Düzenli Alım Bütçesi:</span>
+          <input type="number" min="0" step="100" value="${budget || ''}"
+                 onchange="kervanMatrixBudgetInput(this.value)" placeholder="Örn: 3000"
+                 class="w-28 bg-slate-950 border border-borderline rounded-lg px-2.5 py-1 text-right font-bold text-white tabular-nums" />
+          <span class="text-slate-400 font-semibold">₺</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-3 text-[11px] text-slate-300 tabular-nums">
+          <span>Rutin Hisse: <strong class="text-white">${syms.length}</strong></span>
+          <span>Hisse Başı Pay: <strong class="text-emerald-400">${fmtNum(perStock, 0)} ₺ / ay</strong></span>
+        </div>
+      </div>
+
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div>
+          <h3 class="text-sm font-bold text-white">${escapeHtml(pf.name)} — Aylık Düzenli Alım Matrisi</h3>
+          <p class="text-[11px] text-slate-400">Hücreye tıkla: <strong class="text-emerald-400">+</strong> (Alındı) • <span class="text-amber-300">✎</span> ile tutar değiştir</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5 text-xs">
+          ${count === 6 ? `
+            <button type="button" onclick="kervanMatrixShift(-1)" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200">◀ Önceki</button>
+            <button type="button" onclick="kervanMatrixShift(1)" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200">Sonraki ▶</button>
+          ` : ''}
+          <button type="button" onclick="kervanMatrixRange()" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 font-semibold">
+            ${count === 12 ? '6 Ay Göster' : '12 Ay Göster'}
+          </button>
+          <button type="button" onclick="kervanMatrixDistribute()" class="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/40 hover:bg-amber-500/25 text-amber-300 font-semibold">
+            Bütçeyi Eşit Dağıt
+          </button>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto rounded-xl border border-borderline">
+        <table class="w-full text-left border-collapse min-w-[680px]">
+          <thead>
+            <tr class="bg-slate-900/90 border-b border-borderline text-[11px] font-bold text-slate-300 uppercase">
+              <th class="px-3 py-2.5 sticky left-0 bg-slate-900 z-10 border-r border-borderline">Hisse</th>
+              ${months.map(m => `<th class="px-2 py-2.5 text-center border-r border-borderline/60">${m.label}</th>`).join('')}
+              <th class="px-2 py-2.5 text-right border-r border-borderline/60">Seviye / Hedef</th>
+              <th class="px-2 py-2.5">Takip Notu</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml || `<tr><td colspan="${months.length + 3}" class="px-4 py-6 text-center text-xs text-slate-500">Rutin uzun vade hissesi bulunmuyor.</td></tr>`}
+          </tbody>
+          <tfoot>
+            <tr class="bg-slate-900/80 border-t border-borderline">
+              <td class="px-3 py-2 text-xs font-bold text-slate-300 sticky left-0 bg-slate-900 z-10 border-r border-borderline">KALAN ALIM</td>
+              ${footHtml}
+              <td colspan="2" class="px-3 py-2 text-[11px] text-slate-400">Halka arz hisseleri hariçtir.</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    `;
+  }
+
+  const origRenderAll = window.renderAll;
+  window.renderAll = function () {
+    if (typeof origRenderAll === 'function') origRenderAll();
+    renderCleanDcaMatrix();
+  };
+
+  if (typeof renderAll === 'function') renderAll();
+})();
+</script>
+<script>
+/* BIST Kervan - Kısa Yama: Uygulama Yap Butonunu Kaldırma ve Üst Satır Kaymasını Azaltma */
+(function () {
+  window.triggerMobileInstall = function () {};
+
+  function tidyHeaderBar() {
+    const pwaBtn = document.getElementById('pwaInstallBtn');
+    if (pwaBtn) pwaBtn.remove();
+
+    document.querySelectorAll('header button').forEach(btn => {
+      if ((btn.textContent || '').includes('Uygulama Yap')) btn.remove();
+    });
+
+    const headerRow = document.querySelector('header > div');
+    if (headerRow) {
+      headerRow.classList.remove('flex-wrap');
+      headerRow.classList.add('md:flex-nowrap', 'items-center');
+    }
+
+    const badge = document.getElementById('syncBadge');
+    if (badge) {
+      badge.classList.add('whitespace-nowrap', 'shrink-0');
+      badge.style.minWidth = '84px';
+      badge.style.textAlign = 'center';
+    }
+
+    const fxWrap = document.getElementById('fxBadgesWrap');
+    if (fxWrap) {
+      fxWrap.classList.add('whitespace-nowrap');
+    }
+  }
+
+  ['renderFxBadges', 'renderHeaderPortfolioMenu', 'renderAll'].forEach(fnName => {
+    if (typeof window[fnName] === 'function' && !window[fnName]._kervanTidyWrapped) {
+      const orig = window[fnName];
+      const wrapped = function () {
+        const res = orig.apply(this, arguments);
+        tidyHeaderBar();
+        return res;
+      };
+      wrapped._kervanTidyWrapped = true;
+      window[fnName] = wrapped;
+    }
+  });
+
+  setTimeout(tidyHeaderBar, 50);
+})();
+</script>
+<script>
+/* BIST Kervan - Kısa Yama: Üst Mod Durum Şeridini (#modeStatusStrip) Kaldırma */
+(function () {
+  function hideModeStatusStrip() {
+    const strip = document.getElementById('modeStatusStrip');
+    if (!strip) return;
+    strip.innerHTML = '';
+    const parentSec = strip.closest('section');
+    if (parentSec) parentSec.style.display = 'none';
+    else strip.style.display = 'none';
+  }
+
+  if (typeof window.renderModeStatusStrip === 'function' && !window.renderModeStatusStrip._kervanHidden) {
+    const orig = window.renderModeStatusStrip;
+    const wrapped = function () {
+      const res = orig.apply(this, arguments);
+      hideModeStatusStrip();
+      return res;
+    };
+    wrapped._kervanHidden = true;
+    window.renderModeStatusStrip = wrapped;
+  }
+
+  ['renderKPIs', 'renderAll'].forEach(fnName => {
+    if (typeof window[fnName] === 'function' && !window[fnName]._kervanStripGuard) {
+      const orig = window[fnName];
+      const wrapped = function () {
+        const res = orig.apply(this, arguments);
+        hideModeStatusStrip();
+        return res;
+      };
+      wrapped._kervanStripGuard = true;
+      window[fnName] = wrapped;
+    }
+  });
+
+  setTimeout(hideModeStatusStrip, 40);
+})();
+</script>
+<script>
+/* BIST Kervan - Kesin Başlık, Kur ve XU100/XU30 Yerleşim Yaması */
+(function () {
+  const IDX_KEY = 'bist_kervan_indices_v1';
+
+  function loadIdxCache() {
+    if (typeof state === 'undefined') return;
+    if (state.indices && (state.indices.XU100 || state.indices.XU30)) return;
+    try {
+      const raw = localStorage.getItem(IDX_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') state.indices = parsed;
+      }
+    } catch (e) {}
+  }
+
+  function saveIdxCache() {
+    if (typeof state === 'undefined' || !state.indices) return;
+    try {
+      localStorage.setItem(IDX_KEY, JSON.stringify(state.indices));
+    } catch (e) {}
+  }
+
+  function applyCleanHeaderLayout() {
+    if (typeof state === 'undefined') return;
+    loadIdxCache();
+
+    const header = document.querySelector('header');
+    if (!header) return;
+
+    // 1. Önceki yamaların ürettiği ekstra/dağınık kutuları temizle
+    ['kervanFxInline', 'kervanIndicesRow', 'kervanFxTopRow', 'kervanBottomIndicesBar', 'kervanCleanFxBox'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.remove();
+    });
+
+    const h1 = header.querySelector('h1');
+    if (h1) h1.classList.add('whitespace-nowrap');
+
+    // Eski fxBadgesWrap gizlensin, kurları tek bir temiz kutuda biz basalım
+    const origFxWrap = document.getElementById('fxBadgesWrap');
+    if (origFxWrap) {
+      origFxWrap.classList.add('hidden');
+      origFxWrap.innerHTML = '';
+    }
+
+    const syncBadge = document.getElementById('syncBadge');
+    const titleRow = syncBadge?.parentElement;
+
+    if (syncBadge && titleRow) {
+      syncBadge.classList.add('whitespace-nowrap', 'shrink-0');
+
+      let fxSingle = document.getElementById('kervanSingleFxBox');
+      if (!fxSingle) {
+        fxSingle = document.createElement('div');
+        fxSingle.id = 'kervanSingleFxBox';
+        fxSingle.className = 'flex items-center gap-1.5 whitespace-nowrap shrink-0';
+        syncBadge.insertAdjacentElement('afterend', fxSingle);
+      }
+
+      const usd = toNum(state.fxRates?.USD);
+      const eur = toNum(state.fxRates?.EUR);
+      const fxHtml = [];
+      if (usd > 0) {
+        fxHtml.push(`<span class="text-[11px] px-2 py-0.5 rounded-full bg-slate-800/90 border border-slate-700 text-emerald-300 tabular-nums font-medium whitespace-nowrap">$ ${fmtNum(usd, 2)}</span>`);
+      }
+      if (eur > 0) {
+        fxHtml.push(`<span class="text-[11px] px-2 py-0.5 rounded-full bg-slate-800/90 border border-slate-700 text-sky-300 tabular-nums font-medium whitespace-nowrap">€ ${fmtNum(eur, 2)}</span>`);
+      }
+      fxSingle.innerHTML = fxHtml.join('');
+    }
+
+    // 2. Üst satırı tek hizada tut: Sol başlık + Orta portföy seçici + Sağ 5 buton
+    const topBar = header.firstElementChild;
+    if (topBar) {
+      topBar.classList.add('md:flex-nowrap', 'md:gap-3');
+    }
+
+    const pfBar = document.getElementById('pfHeaderBar');
+    if (pfBar) {
+      pfBar.classList.add('shrink-0');
+    }
+
+    const rightBtns = header.querySelectorAll('button[onclick*="kervanDataCheck"], button[onclick*="syncCloud"], button[onclick*="openManualPricesModal"], button[onclick*="openSettingsModal"]');
+    const rightGroup = rightBtns.length ? rightBtns[0].parentElement : null;
+    if (rightGroup) {
+      rightGroup.classList.remove('flex-wrap');
+      rightGroup.classList.add('flex-nowrap', 'shrink-0');
+      rightGroup.querySelectorAll('button').forEach(btn => {
+        btn.classList.remove('px-2.5');
+        btn.classList.add('px-2', 'whitespace-nowrap', 'shrink-0');
+      });
+    }
+
+    // 3. XU100 ve XU30'u başlığın en altına ayrı, taşmayan tek satır olarak yerleştir
+    const x100 = state.indices?.XU100;
+    const x30 = state.indices?.XU30;
+
+    const pill = (label, item) => {
+      if (!item || !(toNum(item.price) > 0)) {
+        return `<span class="text-[11px] px-2 py-0.5 rounded-full bg-slate-900 border border-slate-800 text-slate-400 tabular-nums font-medium whitespace-nowrap">${label}: —</span>`;
+      }
+      const p = toNum(item.price);
+      const pct = toNum(item.pct);
+      const pos = pct >= 0;
+      const pctStr = pct !== 0
+        ? ` <span class="${pos ? 'text-emerald-400' : 'text-rose-400'}">(${pos ? '+' : ''}${fmtNum(pct, 2)}%)</span>`
+        : '';
+      return `<span class="text-[11px] px-2 py-0.5 rounded-full bg-slate-900 border border-slate-800 text-slate-200 tabular-nums font-medium whitespace-nowrap">${label}: <strong class="text-white">${fmtNum(p, 2)}</strong>${pctStr}</span>`;
+    };
+
+    let idxStrip = document.getElementById('kervanSingleIndicesBar');
+    if (!idxStrip) {
+      idxStrip = document.createElement('div');
+      idxStrip.id = 'kervanSingleIndicesBar';
+      idxStrip.className = 'max-w-7xl mx-auto px-3 sm:px-6 py-1.5 border-t border-borderline/50 flex items-center gap-2 overflow-x-auto';
+      const deskNav = header.querySelector('div.hidden.md\\:block');
+      if (deskNav) {
+        deskNav.insertAdjacentElement('beforebegin', idxStrip);
+      } else {
+        header.appendChild(idxStrip);
+      }
+    }
+    idxStrip.innerHTML = pill('XU100', x100) + pill('XU30', x30);
+  }
+
+  if (typeof window.syncCloud === 'function' && !window.syncCloud._kervanFinalIdxSync) {
+    const origSync = window.syncCloud;
+    const wrappedSync = async function (action) {
+      const res = await origSync.apply(this, arguments);
+      if (action === 'pull') {
+        saveIdxCache();
+        applyCleanHeaderLayout();
+      }
+      return res;
+    };
+    wrappedSync._kervanFinalIdxSync = true;
+    window.syncCloud = wrappedSync;
+  }
+
+  ['renderFxBadges', 'renderHeaderPortfolioMenu', 'renderAll'].forEach(fnName => {
+    if (typeof window[fnName] === 'function' && !window[fnName]._kervanFinalLayoutHook) {
+      const orig = window[fnName];
+      const wrapped = function () {
+        const res = orig.apply(this, arguments);
+        applyCleanHeaderLayout();
+        return res;
+      };
+      wrapped._kervanFinalLayoutHook = true;
+      window[fnName] = wrapped;
+    }
+  });
+
+  if (typeof state !== 'undefined') {
+    setTimeout(applyCleanHeaderLayout, 50);
+  }
+})();
+</script>
+<script>
+/* BIST Kervan - Kısa Yama: 3 Portföy + Toplam Satırını Tam Genişliğe Yayma */
+(function () {
+  if (typeof window.calcPortfolioTotals !== 'function') return;
+
+  function renderFullWidthPortfolioStrip() {
+    if (typeof state === 'undefined' || !Array.isArray(state.portfolios)) return;
+
+    const header = document.querySelector('header');
+    if (!header) return;
+
+    // Eski sağa yaslı/mobil ekstra özet kutularını kaldır
+    const oldDesk = document.getElementById('kervanNavSummaryDesk');
+    if (oldDesk) oldDesk.remove();
+    const oldMob = document.getElementById('kervanNavSummaryMob');
+    if (oldMob) oldMob.remove();
+
+    let totStock = 0;
+    let totCash = 0;
+
+    const pfCards = state.portfolios.map(pf => {
+      const t = calcPortfolioTotals(pf);
+      const stockVal = toNum(t.portVal);
+      const cashVal = toNum(t.cashVal) + toNum(t.extraVal);
+      totStock += stockVal;
+      totCash += cashVal;
+
+      const isAct = pf.id === state.activePortfolioId;
+      const shortName = escapeHtml(String(pf.name || '').split('(')[0].trim());
+
+      return `
+        <div onclick="switchPortfolio('${pf.id}', event)"
+             title="${escapeAttr(pf.name)} — Tıkla ve geçiş yap"
+             class="cursor-pointer px-3 py-2 rounded-xl border transition flex items-center justify-between gap-2 min-w-0 ${
+               isAct
+                 ? 'bg-amber-500/12 border-amber-500/45 text-slate-100'
+                 : 'bg-slate-900/75 border-borderline/80 text-slate-300 hover:border-slate-600'
+             }">
+          <span class="font-bold text-xs truncate ${isAct ? 'text-amber-300' : 'text-white'}">${shortName}</span>
+          <div class="text-[11px] tabular-nums flex items-center gap-1.5 shrink-0">
+            <span class="text-slate-400">Hisse</span>
+            <strong class="text-slate-100">${fmtNum(stockVal, 0)} ₺</strong>
+            <span class="text-slate-600">•</span>
+            <span class="text-slate-400">Nakit</span>
+            <strong class="text-emerald-300">${fmtNum(cashVal, 0)} ₺</strong>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    const grandTotal = totStock + totCash;
+    const totalCard = `
+      <div class="px-3 py-2 rounded-xl bg-slate-950/90 border border-amber-500/45 flex items-center justify-between gap-2 min-w-0">
+        <span class="font-extrabold text-xs text-amber-300 shrink-0">TOPLAM</span>
+        <div class="text-[11px] tabular-nums flex items-center gap-1.5 shrink-0">
+          <span class="text-slate-400">Hisse</span>
+          <strong class="text-white">${fmtNum(totStock, 0)} ₺</strong>
+          <span class="text-slate-500">+</span>
+          <span class="text-slate-400">Nakit</span>
+          <strong class="text-emerald-300">${fmtNum(totCash, 0)} ₺</strong>
+          <span class="text-slate-500">=</span>
+          <strong class="text-amber-300">${fmtNum(grandTotal, 0)} ₺</strong>
+        </div>
+      </div>
+    `;
+
+    let strip = document.getElementById('kervanFullWidthPfStrip');
+    if (!strip) {
+      strip = document.createElement('div');
+      strip.id = 'kervanFullWidthPfStrip';
+      strip.className = 'max-w-7xl mx-auto px-3 sm:px-6 py-2 border-t border-borderline/60';
+      header.appendChild(strip);
+    }
+
+    strip.innerHTML = `
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 w-full">
+        ${pfCards}
+        ${totalCard}
+      </div>
+    `;
+  }
+
+  ['renderTabs', 'renderKPIs', 'renderAll'].forEach(fnName => {
+    if (typeof window[fnName] === 'function' && !window[fnName]._kervanFullStripHook) {
+      const orig = window[fnName];
+      const wrapped = function () {
+        const res = orig.apply(this, arguments);
+        renderFullWidthPortfolioStrip();
+        return res;
+      };
+      wrapped._kervanFullStripHook = true;
+      window[fnName] = wrapped;
+    }
+  });
+
+  if (typeof state !== 'undefined') {
+    setTimeout(renderFullWidthPortfolioStrip, 60);
+  }
+})();
+</script>
+<script>
+/* BIST Kervan - Kısa Yama: TOPLAM Kutusunda Sadece Hisse ve Nakit Değeri */
+(function () {
+  if (typeof window.calcPortfolioTotals !== 'function') return;
+
+  function renderUnifiedPortfolioStrip() {
+    if (typeof state === 'undefined' || !Array.isArray(state.portfolios)) return;
+
+    const header = document.querySelector('header');
+    if (!header) return;
+
+    let totStock = 0;
+    let totCash = 0;
+
+    const pfCards = state.portfolios.map(pf => {
+      const t = calcPortfolioTotals(pf);
+      const stockVal = toNum(t.portVal);
+      const cashVal = toNum(t.cashVal) + toNum(t.extraVal);
+      totStock += stockVal;
+      totCash += cashVal;
+
+      const isAct = pf.id === state.activePortfolioId;
+      const shortName = escapeHtml(String(pf.name || '').split('(')[0].trim());
+
+      return `
+        <div onclick="switchPortfolio('${pf.id}', event)"
+             title="${escapeAttr(pf.name)} — Tıkla ve geçiş yap"
+             class="cursor-pointer px-2.5 py-2 rounded-xl border transition flex items-center gap-2 min-w-0 ${
+               isAct
+                 ? 'bg-amber-500/12 border-amber-500/45 text-slate-100'
+                 : 'bg-slate-900/75 border-borderline/80 text-slate-300 hover:border-slate-600'
+             }">
+          <span class="font-bold text-xs truncate shrink-0 ${isAct ? 'text-amber-300' : 'text-white'}">${shortName}</span>
+          <div class="text-[11px] tabular-nums flex items-center gap-1 whitespace-nowrap">
+            <span class="text-slate-400">Hisse</span>
+            <strong class="text-slate-100">${fmtNum(stockVal, 0)} ₺</strong>
+            <span class="text-slate-600">•</span>
+            <span class="text-slate-400">Nakit</span>
+            <strong class="text-emerald-300">${fmtNum(cashVal, 0)} ₺</strong>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    const totalCard = `
+      <div class="px-2.5 py-2 rounded-xl bg-slate-950/90 border border-amber-500/45 flex items-center gap-2 min-w-0">
+        <span class="font-extrabold text-xs text-amber-300 shrink-0 whitespace-nowrap">TOPLAM</span>
+        <div class="text-[11px] tabular-nums flex items-center gap-1 whitespace-nowrap">
+          <span class="text-slate-400">Hisse</span>
+          <strong class="text-white">${fmtNum(totStock, 0)} ₺</strong>
+          <span class="text-slate-600">•</span>
+          <span class="text-slate-400">Nakit</span>
+          <strong class="text-emerald-300">${fmtNum(totCash, 0)} ₺</strong>
+        </div>
+      </div>
+    `;
+
+    let strip = document.getElementById('kervanFullWidthPfStrip');
+    if (!strip) {
+      strip = document.createElement('div');
+      strip.id = 'kervanFullWidthPfStrip';
+      strip.className = 'max-w-7xl mx-auto px-3 sm:px-6 py-2 border-t border-borderline/60';
+      header.appendChild(strip);
+    }
+
+    strip.innerHTML = `
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 w-full">
+        ${pfCards}
+        ${totalCard}
+      </div>
+    `;
+  }
+
+  ['renderTabs', 'renderKPIs', 'renderAll'].forEach(fnName => {
+    if (typeof window[fnName] === 'function' && !window[fnName]._kervanUnifiedStripHook) {
+      const orig = window[fnName];
+      const wrapped = function () {
+        const res = orig.apply(this, arguments);
+        renderUnifiedPortfolioStrip();
+        return res;
+      };
+      wrapped._kervanUnifiedStripHook = true;
+      window[fnName] = wrapped;
+    }
+  });
+
+  if (typeof state !== 'undefined') {
+    setTimeout(renderUnifiedPortfolioStrip, 60);
+  }
+})();
+</script>
+<script>
+/* BIST Kervan - Kısa Yama: Fiyat Çek Sonrası Aktif Portföyde Kalma */
+(function () {
+  if (typeof window.syncCloud !== 'function' || window.syncCloud._kervanKeepPfHook) return;
+
+  const origSync = window.syncCloud;
+  const wrappedSync = async function (action) {
+    const prevPfId = typeof state !== 'undefined' ? state.activePortfolioId : '';
+    const prevTab = typeof state !== 'undefined' ? state.activeTab : '';
+    const prevPf = typeof state !== 'undefined'
+      ? state.portfolios?.find(p => p.id === prevPfId)
+      : null;
+    const prevSelectedPosId = prevPf ? prevPf.selectedPosId : null;
+
+    const res = await origSync.apply(this, arguments);
+
+    if (action === 'pull' && typeof state !== 'undefined' && Array.isArray(state.portfolios)) {
+      if (prevPfId && state.portfolios.some(p => p.id === prevPfId)) {
+        state.activePortfolioId = prevPfId;
+        const curPf = state.portfolios.find(p => p.id === prevPfId);
+        if (curPf && prevSelectedPosId && curPf.positions?.some(pos => pos.id === prevSelectedPosId)) {
+          curPf.selectedPosId = prevSelectedPosId;
+        }
+      }
+      if (prevTab && ['portfolio', 'cash', 'charts'].includes(prevTab)) {
+        state.activeTab = prevTab;
+      }
+      if (typeof saveState === 'function') {
+        saveState(true);
+      } else if (typeof renderAll === 'function') {
+        renderAll();
+      }
+    }
+
+    return res;
+  };
+
+  wrappedSync._kervanKeepPfHook = true;
+  window.syncCloud = wrappedSync;
+})();
+</script>
+<script>
+/* BIST Kervan - Düzeltilmiş Yama: Son Fiyat Çekme ve Son Buluta Kayıt Zamanı (no-cors Uyumlu) */
+(function () {
+  const SYNC_META_KEY = 'bist_kervan_sync_times_v1';
+
+  function formatStampTR(d = new Date()) {
+    const gun = String(d.getDate()).padStart(2, '0');
+    const ay = String(d.getMonth() + 1).padStart(2, '0');
+    const yil = d.getFullYear();
+    const saat = String(d.getHours()).padStart(2, '0');
+    const dk = String(d.getMinutes()).padStart(2, '0');
+    const sn = String(d.getSeconds()).padStart(2, '0');
+    return `${gun}.${ay}.${yil} ${saat}:${dk}:${sn}`;
+  }
+
+  function readSyncTimes() {
+    const fallback = { lastPullAt: '', lastPushAt: '', lastPushSource: '' };
+    try {
+      const raw = localStorage.getItem(SYNC_META_KEY);
+      if (!raw) return fallback;
+      const parsed = JSON.parse(raw);
+      return {
+        lastPullAt: String(parsed?.lastPullAt || ''),
+        lastPushAt: String(parsed?.lastPushAt || ''),
+        lastPushSource: String(parsed?.lastPushSource || '')
+      };
+    } catch (e) {
+      return fallback;
+    }
+  }
+
+  function writeSyncTimes(patch) {
+    const cur = readSyncTimes();
+    const next = { ...cur, ...patch };
+    try {
+      localStorage.setItem(SYNC_META_KEY, JSON.stringify(next));
+    } catch (e) {}
+    return next;
+  }
+
+  // fetch çağrılarını izleyerek hem GET (ok) hem de POST (no-cors opaque) kayıtlarını yakala
+  if (typeof window.fetch === 'function' && !window.fetch._kervanSyncTimeHookV2) {
+    const origFetch = window.fetch.bind(window);
+    window.fetch = async function (input, init = {}) {
+      const urlStr = typeof input === 'string' ? input : String(input?.url || '');
+      const method = String(init?.method || 'GET').toUpperCase();
+      const bodyStr = typeof init?.body === 'string' ? init.body : '';
+      const modeStr = String(init?.mode || '').toLowerCase();
+      const isSheetsUrl = typeof state !== 'undefined' && state?.sheetsUrl && urlStr.startsWith(state.sheetsUrl.split('?')[0]);
+
+      const response = await origFetch(input, init);
+
+      if (isSheetsUrl) {
+        if (method === 'POST' && (bodyStr.includes('saveState') || bodyStr.includes('save_kervan'))) {
+          // no-cors isteklerinde response.type === 'opaque' döner ve response.ok false olur; hata fırlatmadıysa başarılıdır
+          if (response.ok || modeStr === 'no-cors' || response.type === 'opaque') {
+            const isAuto = bodyStr.includes('"source":"auto_change_save"');
+            writeSyncTimes({
+              lastPushAt: formatStampTR(new Date()),
+              lastPushSource: isAuto ? 'Otomatik Kayıt' : 'Manuel Kayıt'
+            });
+          }
+        } else if (method === 'GET' && response.ok && !urlStr.includes('action=loadState') && !urlStr.includes('_idx=') && !urlStr.includes('_eg=')) {
+          writeSyncTimes({
+            lastPullAt: formatStampTR(new Date())
+          });
+        }
+      }
+
+      return response;
+    };
+    window.fetch._kervanSyncTimeHookV2 = true;
+  }
+
+  // Senkronizasyon detay penceresinde iki zamanı net kutular halinde göster
+  if (typeof window.openSyncDiagnosticModal === 'function' && !window.openSyncDiagnosticModal._kervanTimesHookV2) {
+    const origOpenDiag = window.openSyncDiagnosticModal;
+    window.openSyncDiagnosticModal = function () {
+      origOpenDiag.apply(this, arguments);
+
+      const modalBody = document.getElementById('modalBody');
+      if (!modalBody) return;
+
+      const times = readSyncTimes();
+      const pullText = times.lastPullAt ? escapeHtml(times.lastPullAt) : 'Henüz çekilmedi';
+      const pushText = times.lastPushAt
+        ? `${escapeHtml(times.lastPushAt)}${times.lastPushSource ? ` (${escapeHtml(times.lastPushSource)})` : ''}`
+        : 'Henüz kaydedilmedi';
+
+      let summaryBox = document.getElementById('kervanSyncTimesSummary');
+      if (!summaryBox) {
+        summaryBox = document.createElement('div');
+        summaryBox.id = 'kervanSyncTimesSummary';
+        summaryBox.className = 'grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3';
+        modalBody.prepend(summaryBox);
+      }
+
+      summaryBox.innerHTML = `
+        <div class="bg-slate-900/90 border border-sky-500/30 rounded-xl p-2.5">
+          <div class="text-[11px] text-sky-300 font-semibold flex items-center gap-1.5">
+            <i class="fa-solid fa-cloud-arrow-down"></i>
+            <span>Son Fiyat Çekme</span>
+          </div>
+          <div class="text-xs font-bold text-white tabular-nums mt-1">${pullText}</div>
+        </div>
+        <div class="bg-slate-900/90 border border-emerald-500/30 rounded-xl p-2.5">
+          <div class="text-[11px] text-emerald-300 font-semibold flex items-center gap-1.5">
+            <i class="fa-solid fa-cloud-arrow-up"></i>
+            <span>Son Buluta Kayıt</span>
+          </div>
+          <div class="text-xs font-bold text-white tabular-nums mt-1">${pushText}</div>
+        </div>
+      `;
+    };
+    window.openSyncDiagnosticModal._kervanTimesHookV2 = true;
+  }
+})();
+</script>
 </body>
 </html>
