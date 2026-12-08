@@ -39,7 +39,7 @@ input[type=number] { -moz-appearance: textfield; }
       </div>
       <div>
         <div class="flex items-center gap-2 flex-wrap">
-          <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">BIST Kervan</h1>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">BIST Kervan <span class="text-[10px] text-slate-500">v2</span></h1>
           <button type="button" id="syncBadge" onclick="openSyncDiagnosticModal()" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700 hover:brightness-110 transition cursor-pointer" title="Senkronizasyon detayını gör">Hazır</button>
           <div id="fxBadgesWrap" class="hidden items-center gap-1.5"></div>
         </div>
@@ -681,7 +681,8 @@ function normalizeState(rawObj) {
         type: f.type === 'OUT' ? 'OUT' : 'IN',
         amount: toNum(f.amount),
         note: String(f.note || ''),
-        auto: !!f.auto})) : [],
+        auto: !!f.auto
+      })) : [],
       lastAutoDeposit: typeof src.lastAutoDeposit === 'string' ? src.lastAutoDeposit : '',
       dcaMatrix: (src.dcaMatrix && typeof src.dcaMatrix === 'object') ? src.dcaMatrix : null
     };
@@ -3559,7 +3560,16 @@ if (document.readyState === 'loading') {
             : null);
 
         if (remoteState) {
+          const hasData = mx => !!mx && Object.values(mx.rows || {}).some(r =>
+            r.note || r.refPrice || Object.values(r.months || {}).some(c => c.status === 'done' || Number(c.amount) > 0));
+          const localPfs = state.portfolios;
           state = normalizeState({ ...remoteState, sheetsUrl: url });
+          // Buluttaki matris boşsa cihazdaki dolu matrisi koru
+          state.portfolios.forEach(pf => {
+            const old = localPfs.find(p => p.id === pf.id);
+            if (old && hasData(old.dcaMatrix) && !hasData(pf.dcaMatrix)) pf.dcaMatrix = old.dcaMatrix;
+          });
+          window.kervanCloudReady = true;
         }
 
         const { priceMap, fx } = parseAppsScriptPayload(priceData);
@@ -3602,6 +3612,11 @@ if (document.readyState === 'loading') {
         setBadge(`Güncel (${updated})`, 'ok');
         showToast(`${updated} hisse fiyatı ve kurlar güncellendi.`, 'ok');
       } else {
+        if (!window.kervanCloudReady && !confirm('Bu oturumda buluttan veri çekmedin. Bu cihazdaki veriler buluttakinin üzerine yazılacak. Devam edilsin mi?')) {
+          setBadge('Kayıt iptal', 'err');
+          return;
+        }
+        window.kervanCloudReady = true;
         upsertTodaySnapshotSilent();
         await fetch(url, {
           method: 'POST',
@@ -3814,6 +3829,11 @@ if (document.readyState === 'loading') {
   function pushStateNow() {
     const url = String(state.sheetsUrl || '').trim();
     if (!url) return;
+
+    if (!window.kervanCloudReady) {
+      setBadge('Önce Fiyat / Çek', 'err');
+      return;
+    }
 
     const hash = computeDataHash();
     if (hash && hash === lastPushedHash) return;
@@ -4373,7 +4393,6 @@ if (document.readyState === 'loading') {
 
     const headerRow = document.querySelector('header > div');
     if (headerRow) {
-      headerRow.classList.remove('flex-wrap');
       headerRow.classList.add('md:flex-nowrap', 'items-center');
     }
 
@@ -4952,144 +4971,6 @@ if (document.readyState === 'loading') {
     };
     window.openSyncDiagnosticModal._kervanTimesHookV2 = true;
   }
-})();
-</script>
-<script>
-/* BIST Kervan - Kesin Yama: Aylık Düzenli Alım Matrisini Ekrana Canlı Basma */
-(function () {
-  if (typeof state === 'undefined') return;
-  const MAT_STORE_KEY = 'bist_kervan_dca_live_v4';
-
-  function getMatrixSection() {
-    const nodes = Array.from(document.querySelectorAll('h1, h2, h3, h4, div, p, span'));
-    const heading = nodes.find(el => (el.textContent || '').includes('Aylık Düzenli Alım Matrisi'));
-    if (!heading) return null;
-    return heading.closest('section, article, .rounded-2xl, .rounded-xl') || heading.parentElement;
-  }
-
-  function getMatrixSource() {
-    const activePf = state.portfolios?.find(p => p.id === state.activePortfolioId);
-    const ilkerPf = state.portfolios?.find(p => p.id === 'pf_2' || (p.name || '').toUpperCase().includes('İLKER'));
-    const pfWithMatrix = (activePf && activePf.dcaMatrix && activePf.dcaMatrix.rows) ? activePf : ilkerPf;
-
-    let cached = null;
-    try {
-      const raw = localStorage.getItem(MAT_STORE_KEY);
-      if (raw) cached = JSON.parse(raw);
-    } catch (e) {}
-
-    return {
-      pf: pfWithMatrix || null,
-      alimMatrisi: state.alimMatrisi || cached || null
-    };
-  }
-
-  function applyValuesToMatrixDom() {
-    const box = getMatrixSection();
-    if (!box) return;
-
-    const { pf, alimMatrisi } = getMatrixSource();
-    const tbody = box.querySelector('tbody');
-    if (!tbody) return;
-
-    // Bütçe kutusunu güncelle
-    const budgetVal =
-      (alimMatrisi && alimMatrisi.budget) ||
-      (pf && pf.monthlyBudget ? String(pf.monthlyBudget) : '');
-    const budgetInput = box.querySelector('input[type="number"], input[inputmode="numeric"], input[inputmode="decimal"], input[type="text"]');
-    if (budgetInput && budgetVal && document.activeElement !== budgetInput && String(budgetInput.value || '').trim() !== String(budgetVal)) {
-      budgetInput.value = String(budgetVal);
-    }
-
-    const trList = Array.from(tbody.querySelectorAll('tr'));
-    trList.forEach(tr => {
-      const tds = Array.from(tr.children);
-      if (tds.length < 2) return;
-      const ticker = (tds[0].textContent || '').trim().split(/\s+/)[0];
-      if (!ticker || ticker === 'KALAN') return;
-
-      // 1. Önce portföydeki dcaMatrix satırından aylık tutarları oku
-      const pfRow = pf?.dcaMatrix?.rows?.[ticker];
-      if (pfRow && pfRow.months && typeof pfRow.months === 'object') {
-        const allMonthKeys = Object.keys(pfRow.months);
-        const startIdx = Number(pf.dcaMatrix.startMonthIdx || 0);
-        const visCount = Number(pf.dcaMatrix.visibleCount || 6);
-        const ordered = [];
-        for (let i = 0; i < allMonthKeys.length; i++) {
-          ordered.push(allMonthKeys[(startIdx + i) % allMonthKeys.length]);
-        }
-        const visibleMonths = ordered.slice(0, visCount);
-
-        visibleMonths.forEach((mKey, i) => {
-          const td = tds[i + 1];
-          if (!td || td.querySelector('input, textarea')) return;
-          const amt = Number(pfRow.months[mKey]?.amount || 0);
-          if (amt > 0) {
-            const formatted = `${typeof fmtNum === 'function' ? fmtNum(amt, 0) : amt} ₺`;
-            const currentClean = (td.textContent || '').replace('✎', '').trim();
-            if (currentClean === '—' || currentClean === '0 ₺' || currentClean === '0₺') {
-              const pen = td.querySelector('span, i, button');
-              if (pen && (td.textContent || '').includes('✎')) {
-                td.childNodes.forEach(cn => {
-                  if (cn.nodeType === Node.TEXT_NODE && cn.textContent.includes('—')) {
-                    cn.textContent = formatted + ' ';
-                  }
-                });
-              } else {
-                td.textContent = formatted;
-              }
-            }
-          }
-        });
-      }
-
-      // 2. Varsa alimMatrisi içindeki input/not değerlerini yaz
-      const savedRow = alimMatrisi?.rowsData?.find(r => r.ticker === ticker);
-      if (savedRow && Array.isArray(savedRow.rowNotes)) {
-        const inputs = Array.from(tr.querySelectorAll('input, textarea'));
-        inputs.forEach((inp, idx) => {
-          const val = savedRow.rowNotes[idx];
-          if (val && document.activeElement !== inp && !inp.value) {
-            inp.value = val;
-          }
-        });
-      }
-    });
-  }
-
-  // Tablo veya sayfa her değiştiğinde otomatik uygula (sonsuz döngüye girmeden)
-  let applying = false;
-  function runSafeApply() {
-    if (applying) return;
-    applying = true;
-    try {
-      applyValuesToMatrixDom();
-    } finally {
-      setTimeout(() => { applying = false; }, 40);
-    }
-  }
-
-  const observer = new MutationObserver(() => {
-    runSafeApply();
-  });
-
-  if (document.body) {
-    observer.observe(document.body, { childList: true, subtree: true });
-  }
-
-  if (typeof window.syncCloud === 'function' && !window.syncCloud._kervanLiveMatrisPull) {
-    const origSync = window.syncCloud;
-    window.syncCloud = async function (action) {
-      const res = await origSync.apply(this, arguments);
-      if (action === 'pull') {
-        [80, 250, 600].forEach(t => setTimeout(runSafeApply, t));
-      }
-      return res;
-    };
-    window.syncCloud._kervanLiveMatrisPull = true;
-  }
-
-  [80, 250, 600].forEach(t => setTimeout(runSafeApply, t));
 })();
 </script>
 </body>
