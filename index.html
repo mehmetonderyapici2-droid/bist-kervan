@@ -39,7 +39,7 @@ input[type=number] { -moz-appearance: textfield; }
       </div>
       <div>
         <div class="flex items-center gap-2 flex-wrap">
-          <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">BIST Kervan <span class="text-[10px] text-slate-500">v2</span></h1>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">BIST Kervan <span class="text-[10px] text-slate-500">v4</span></h1>
           <button type="button" id="syncBadge" onclick="openSyncDiagnosticModal()" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700 hover:brightness-110 transition cursor-pointer" title="Senkronizasyon detayını gör">Hazır</button>
           <div id="fxBadgesWrap" class="hidden items-center gap-1.5"></div>
         </div>
@@ -4728,6 +4728,24 @@ if (document.readyState === 'loading') {
 (function () {
   if (typeof window.calcPortfolioTotals !== 'function') return;
 
+  // Günlük performans: hisselerin günlük % değişiminden TL ve yüzde
+  const dailyBadge = (positions) => {
+    let diff = 0, base = 0;
+    positions.forEach(pos => {
+      const val = toNum(calcPosition(pos).marketVal);
+      const pct = toNum(pos.dailyChangePct);
+      if (val > 0 && pct > -100) {
+        const prev = val / (1 + pct / 100);
+        diff += val - prev;
+        base += prev;
+      }
+    });
+    const rate = base > 0 ? (diff / base) * 100 : 0;
+    const color = diff > 0 ? 'text-emerald-400' : diff < 0 ? 'text-rose-400' : 'text-slate-400';
+    const sign = diff > 0 ? '+' : '';
+    return `<span class="ml-auto text-[11px] font-bold tabular-nums whitespace-nowrap ${color}" title="Günlük hisse performansı">${sign}${fmtNum(rate, 2)}%</span>`;
+  };
+
   function renderUnifiedPortfolioStrip() {
     if (typeof state === 'undefined' || !Array.isArray(state.portfolios)) return;
 
@@ -4750,7 +4768,7 @@ if (document.readyState === 'loading') {
       return `
         <div onclick="switchPortfolio('${pf.id}', event)"
              title="${escapeAttr(pf.name)} — Tıkla ve geçiş yap"
-             class="cursor-pointer px-2.5 py-2 rounded-xl border transition flex items-center gap-2 min-w-0 ${
+             class="cursor-pointer px-2.5 py-2 rounded-xl border transition flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 ${
                isAct
                  ? 'bg-amber-500/12 border-amber-500/45 text-slate-100'
                  : 'bg-slate-900/75 border-borderline/80 text-slate-300 hover:border-slate-600'
@@ -4763,12 +4781,13 @@ if (document.readyState === 'loading') {
             <span class="text-slate-400">Nakit</span>
             <strong class="text-emerald-300">${fmtNum(cashVal, 0)} ₺</strong>
           </div>
+          ${dailyBadge(pf.positions || [])}
         </div>
       `;
     }).join('');
 
     const totalCard = `
-      <div class="px-2.5 py-2 rounded-xl bg-slate-950/90 border border-amber-500/45 flex items-center gap-2 min-w-0">
+      <div class="px-2.5 py-2 rounded-xl bg-slate-950/90 border border-amber-500/45 flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
         <span class="font-extrabold text-xs text-amber-300 shrink-0 whitespace-nowrap">TOPLAM</span>
         <div class="text-[11px] tabular-nums flex items-center gap-1 whitespace-nowrap">
           <span class="text-slate-400">Hisse</span>
@@ -4777,6 +4796,7 @@ if (document.readyState === 'loading') {
           <span class="text-slate-400">Nakit</span>
           <strong class="text-emerald-300">${fmtNum(totCash, 0)} ₺</strong>
         </div>
+        ${dailyBadge(state.portfolios.flatMap(pf => pf.positions || []))}
       </div>
     `;
 
