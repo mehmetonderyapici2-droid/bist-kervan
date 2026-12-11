@@ -4111,12 +4111,19 @@ if (document.readyState === 'loading') {
   };
 
   // 5. Uzun Vade Aylık Düzenli Alım Matrisi (Halka Arzlar Hariç, HA Rozeti Yok, Eşit Dağıtımlı)
-  const MONTHS_TR = [
-    { key: '01', label: 'OCAK' }, { key: '02', label: 'ŞUBAT' }, { key: '03', label: 'MART' },
-    { key: '04', label: 'NİSAN' }, { key: '05', label: 'MAYIS' }, { key: '06', label: 'HAZİRAN' },
-    { key: '07', label: 'TEMMUZ' }, { key: '08', label: 'AĞUSTOS' }, { key: '09', label: 'EYLÜL' },
-    { key: '10', label: 'EKİM' }, { key: '11', label: 'KASIM' }, { key: '12', label: 'ARALIK' }
-  ];
+  // Anahtar = Aralık 2026'dan itibaren geçen ay sayısı ('00' Ara 26, '01' Oca 27, '13' Oca 28...)
+  const AY = ['OCAK','ŞUBAT','MART','NİSAN','MAYIS','HAZİRAN','TEMMUZ','AĞUSTOS','EYLÜL','EKİM','KASIM','ARALIK'];
+  window.kervanCurrentOffset = function () {
+    const d = new Date();
+    return (d.getFullYear() - 2026) * 12 + d.getMonth() - 11;
+  };
+  window.kervanMonthList = function () {
+    const total = Math.max(13, kervanCurrentOffset() + 13); // her zaman en az 12 ay ilerisi
+    return Array.from({ length: total }, (_, i) => ({
+      key: String(i).padStart(2, '0'),
+      label: `${AY[(i + 11) % 12]} ${26 + Math.floor((i + 11) / 12)}`
+    }));
+  };
 
   function ensureMatrix(pf) {
     if (!pf.dcaMatrix || typeof pf.dcaMatrix !== 'object') {
@@ -4137,9 +4144,12 @@ if (document.readyState === 'loading') {
       mx.rows[sym] = { months: {}, refPrice: '', note: '' };
     }
     if (!mx.rows[sym].months) mx.rows[sym].months = {};
-    MONTHS_TR.forEach(m => {
+    kervanMonthList().forEach(m => {
       if (!mx.rows[sym].months[m.key]) {
-        mx.rows[sym].months[m.key] = { status: 'planned', amount: 0 };
+        const pf = getActivePortfolio();
+        const n = getCoreTickers(pf).length;
+        const amount = n ? Math.round(toNum(pf.monthlyBudget) / n) : 0;
+        mx.rows[sym].months[m.key] = { status: 'planned', amount };
       }
     });
     return mx.rows[sym];
@@ -4162,7 +4172,7 @@ if (document.readyState === 'loading') {
     const perStock = Math.round(budget / syms.length);
     syms.forEach(sym => {
       const r = getMatrixRow(mx, sym);
-      MONTHS_TR.forEach(m => {
+      kervanMonthList().forEach(m => {
         if (r.months[m.key].status !== 'done') {
           r.months[m.key] = { status: 'planned', amount: perStock };
         }
@@ -4179,6 +4189,11 @@ if (document.readyState === 'loading') {
     const c = r.months[mKey];
     if (c.status === 'done') {
       c.status = 'planned';
+      if (toNum(c.amount) <= 0) {
+        const n = getCoreTickers(pf).length;
+        c.amount = n ? Math.round(toNum(pf.monthlyBudget) / n) : 0;
+        c.paid = 0;
+      }
     } else {
       c.status = 'done';
     }
@@ -4191,7 +4206,7 @@ if (document.readyState === 'loading') {
     const mx = ensureMatrix(pf);
     const r = getMatrixRow(mx, sym);
     const c = r.months[mKey];
-    const ans = prompt(`${sym} — ${mKey}. Ay tutarı (₺) veya "+" (Alındı):`, c.status === 'done' ? '+' : String(toNum(c.amount) || 0));
+    const ans = prompt(`${sym} — ${kervanMonthList().find(m => m.key === mKey).label} tutarı (₺) veya "+" (Alındı):`, c.status === 'done' ? '+' : String(toNum(c.amount) || 0));
     if (ans === null) return;
     const t = ans.trim();
     if (t === '+') {
@@ -4214,7 +4229,7 @@ if (document.readyState === 'loading') {
     const pf = getActivePortfolio();
     const mx = ensureMatrix(pf);
     const count = mx.visibleCount || 6;
-    mx.startMonthIdx = Math.min(12 - count, Math.max(0, (mx.startMonthIdx || 0) + delta));
+    mx.startMonthIdx = Math.min(kervanMonthList().length - count, Math.max(0, (mx.startMonthIdx || 0) + delta));
     saveState(true);
   };
 
@@ -4254,9 +4269,12 @@ if (document.readyState === 'loading') {
     }
 
     const mx = ensureMatrix(pf);
-    const count = mx.visibleCount || 6;
-    const start = Math.min(12 - count, Math.max(0, mx.startMonthIdx || 0));
-    const months = MONTHS_TR.slice(start, start + count);
+    const all = kervanMonthList();
+    const count = mx.visibleCount === 12 ? all.length : 6;
+    const cur = Math.max(0, kervanCurrentOffset());
+    if (mx.viewMonth !== cur) { mx.viewMonth = cur; mx.startMonthIdx = cur; } // ay değişince bu aya gel
+    const start = Math.min(all.length - count, Math.max(0, mx.startMonthIdx || 0));
+    const months = all.slice(start, start + count);
     const syms = getCoreTickers(pf);
     const budget = toNum(pf.monthlyBudget);
     const perStock = (budget > 0 && syms.length > 0) ? Math.round(budget / syms.length) : 0;
@@ -4276,7 +4294,7 @@ if (document.readyState === 'loading') {
               class="px-2 py-2 text-center border-r border-borderline/60 cursor-pointer select-none hover:bg-amber-500/10 whitespace-nowrap">
             ${done
               ? `<span class="inline-flex items-center justify-center w-6 h-6 rounded-md bg-emerald-500/20 text-emerald-400 font-extrabold text-sm">+</span>`
-              : `<span class="tabular-nums text-xs font-semibold ${amt > 0 ? 'text-slate-200' : 'text-slate-500'}">${amt > 0 ? fmtNum(amt, 0) : '—'}</span>`
+              : `<span class="tabular-nums text-xs font-semibold ${amt > 0 ? 'text-slate-200' : 'text-slate-500'}">${amt > 0 ? fmtNum(amt, Number.isInteger(amt) ? 0 : 2) : '—'}</span>`
             }
             <button type="button" onclick="kervanMatrixEdit(event,'${escapeAttr(sym)}','${m.key}')"
                     class="ml-1 text-[11px] text-amber-300/80 hover:text-amber-200 align-middle" title="Tutarı düzenle">✎</button>
@@ -4306,7 +4324,7 @@ if (document.readyState === 'loading') {
 
     const footHtml = months.map(m => `
       <td class="px-2 py-2 text-center font-bold text-xs text-amber-300 tabular-nums border-r border-borderline/60 whitespace-nowrap">
-        ${fmtNum(colTotals[m.key], 0)} ₺
+        ${fmtNum(colTotals[m.key], Number.isInteger(colTotals[m.key]) ? 0 : 2)} ₺
       </td>
     `).join('');
 
@@ -4315,9 +4333,10 @@ if (document.readyState === 'loading') {
         <div class="flex flex-wrap items-center gap-2">
           <span class="font-bold text-amber-300">Aylık Düzenli Alım Bütçesi:</span>
           <input type="number" min="0" step="100" value="${budget || ''}"
-                 onchange="kervanMatrixBudgetInput(this.value)" placeholder="Örn: 3000"
+                 id="kervanBudgetInput" onkeydown="if(event.key==='Enter') kervanApplyBudgetFromCurrentMonth()" placeholder="Örn: 3000"
                  class="w-28 bg-slate-950 border border-borderline rounded-lg px-2.5 py-1 text-right font-bold text-white tabular-nums" />
           <span class="text-slate-400 font-semibold">₺</span>
+          <button type="button" onclick="kervanApplyBudgetFromCurrentMonth()" class="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-semibold">Güncelle</button>
         </div>
         <div class="flex flex-wrap items-center gap-3 text-[11px] text-slate-300 tabular-nums">
           <span>Rutin Hisse: <strong class="text-white">${syms.length}</strong></span>
@@ -4336,10 +4355,10 @@ if (document.readyState === 'loading') {
             <button type="button" onclick="kervanMatrixShift(1)" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200">Sonraki ▶</button>
           ` : ''}
           <button type="button" onclick="kervanMatrixRange()" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 font-semibold">
-            ${count === 12 ? '6 Ay Göster' : '12 Ay Göster'}
+            ${count > 6 ? '6 Ay Göster' : 'Tüm Ayları Göster'}
           </button>
-          <button type="button" onclick="kervanMatrixDistribute()" class="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/40 hover:bg-amber-500/25 text-amber-300 font-semibold">
-            Bütçeyi Eşit Dağıt
+          <button type="button" onclick="kervanMatrixReset()" class="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/40 hover:bg-amber-500/25 text-amber-300 font-semibold">
+            Matrisi Sıfırla
           </button>
         </div>
       </div>
@@ -4991,6 +5010,619 @@ if (document.readyState === 'loading') {
     };
     window.openSyncDiagnosticModal._kervanTimesHookV2 = true;
   }
+})();
+</script>
+<script>
+/* BIST Kervan - Tam Düzeltme: Z-Raporunda Aktif Portföy Gününü Gerçekten Silme */
+(function () {
+  if (typeof window.deleteSnapshotDate !== 'function' || typeof window.renderZReportTable !== 'function') return;
+
+  const origRenderZ = window.renderZReportTable;
+  window.renderZReportTable = function () {
+    const pf = typeof getActivePortfolio === 'function' ? getActivePortfolio() : null;
+    const isActiveScope = (typeof chartScope === 'undefined' || chartScope === 'active') && pf;
+
+    if (!isActiveScope) {
+      return origRenderZ.apply(this, arguments);
+    }
+
+    const origSnapshots = state.snapshots;
+    // Sadece bu portföyde kaydı bulunan günleri tabloya sok
+    state.snapshots = (origSnapshots || []).filter(s => s && s.byPf && Object.prototype.hasOwnProperty.call(s.byPf, pf.id));
+    try {
+      return origRenderZ.apply(this, arguments);
+    } finally {
+      state.snapshots = origSnapshots;
+    }
+  };
+
+  window.deleteSnapshotDate = function (date) {
+    if (!date) return;
+
+    if (typeof chartScope !== 'undefined' && chartScope === 'all') {
+      if (!confirm(`${fmtDateTR(date)} tarihli gün sonu Z-Raporu (tüm portföyler) silinsin mi?`)) return;
+      state.snapshots = (state.snapshots || []).filter(s => s.date !== date);
+      safeSet(STORAGE_KEY, JSON.stringify(state));
+      renderChartsTab();
+      showToast('Tüm portföyler için gün sonu kaydı silindi.', 'warn');
+      return;
+    }
+
+    const pf = typeof getActivePortfolio === 'function' ? getActivePortfolio() : null;
+    if (!pf) return;
+    if (!confirm(`${pf.name} için ${fmtDateTR(date)} tarihli gün sonu Z-Raporu silinsin mi?`)) return;
+
+    const snap = (state.snapshots || []).find(s => s.date === date);
+    if (snap && snap.byPf && Object.prototype.hasOwnProperty.call(snap.byPf, pf.id)) {
+      delete snap.byPf[pf.id];
+
+      let remVal = 0, remCost = 0, remAllVal = 0, remAllCost = 0, remCount = 0;
+      (state.portfolios || []).forEach(p => {
+        const entry = snap.byPf?.[p.id];
+        if (entry) {
+          remCount++;
+          remVal += toNum(entry.value);
+          remCost += toNum(entry.cost);
+          remAllVal += toNum(entry.allValue ?? entry.value);
+          remAllCost += toNum(entry.allCost ?? entry.cost);
+        }
+      });
+
+      if (remCount === 0) {
+        state.snapshots = state.snapshots.filter(s => s.date !== date);
+      } else {
+        snap.value = Number(remVal.toFixed(2));
+        snap.cost = Number(remCost.toFixed(2));
+        snap.allValue = Number(remAllVal.toFixed(2));
+        snap.allCost = Number(remAllCost.toFixed(2));
+      }
+    }
+
+    safeSet(STORAGE_KEY, JSON.stringify(state));
+    renderChartsTab();
+    showToast(`${pf.name} için ${fmtDateTR(date)} gün sonu kaydı silindi.`, 'warn');
+  };
+
+  if (typeof state !== 'undefined' && state.activeTab === 'charts' && typeof renderChartsTab === 'function') {
+    renderChartsTab();
+  }
+})();
+</script>
+<script>
+/* BIST Kervan - Tam Hizalama: Z-Raporu Varlık ve Maliyetini Üst Şeritle Birebir Eşitleme */
+(function () {
+  if (typeof window.upsertTodaySnapshotSilent !== 'function' || typeof window.calcPortfolioTotals !== 'function') return;
+
+  window.upsertTodaySnapshotSilent = function () {
+    const date = todayISO();
+    let allVal = 0, allCost = 0;
+    const byPf = {};
+
+    (state.portfolios || []).forEach(pf => {
+      kervanSyncIpoTickers(pf);
+      const t = calcPortfolioTotals(pf);
+      // Üst şerit ve portföy KPI kartlarıyla birebir aynı toplam varlık ve maliyet
+      const pfVal = Number(toNum(t.totalWealth).toFixed(2));
+      const pfCost = Number((toNum(t.portCost) + toNum(t.cashVal) + toNum(t.extraVal)).toFixed(2));
+
+      byPf[pf.id] = {
+        value: pfVal,
+        cost: pfCost,
+        allValue: pfVal,
+        allCost: pfCost
+      };
+
+      allVal += pfVal;
+      allCost += pfCost;
+    });
+
+    const existing = (state.snapshots || []).find(s => s.date === date);
+    const entry = {
+      date,
+      value: Number(allVal.toFixed(2)),
+      cost: Number(allCost.toFixed(2)),
+      allValue: Number(allVal.toFixed(2)),
+      allCost: Number(allCost.toFixed(2)),
+      byPf
+    };
+
+    if (existing) {
+      Object.assign(existing, entry);
+    } else {
+      state.snapshots = state.snapshots || [];
+      state.snapshots.push(entry);
+      state.snapshots.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    }
+  };
+
+  if (typeof window.renderZReportTable === 'function') {
+    const origRenderZ = window.renderZReportTable;
+    window.renderZReportTable = function () {
+      if (typeof upsertTodaySnapshotSilent === 'function') {
+        upsertTodaySnapshotSilent();
+      }
+      return origRenderZ.apply(this, arguments);
+    };
+  }
+
+  if (typeof state !== 'undefined') {
+    upsertTodaySnapshotSilent();
+    safeSet(STORAGE_KEY, JSON.stringify(state));
+    if (state.activeTab === 'charts' && typeof renderChartsTab === 'function') {
+      renderChartsTab();
+    }
+  }
+})();
+</script>
+<script>
+/* BIST Kervan - Yama: Portföy Tablosunda Tıklanan Hissenin Hemen Altında Alım / Satım Paneli */
+(function () {
+  if (typeof window.renderPortfolioTable !== 'function' || typeof window.selectPosition !== 'function') return;
+
+  let expandedPosId = null;
+  let inlineSide = 'BUY'; // 'BUY' | 'SELL'
+
+  function getRowColSpan() {
+    const headRow = document.getElementById('portfolioTableHeadRow');
+    const thCount = headRow ? headRow.children.length : 8;
+    return Math.max(1, thCount);
+  }
+
+  function updateInlineCalc(posId) {
+    const pf = typeof getActivePortfolio === 'function' ? getActivePortfolio() : null;
+    const pos = pf?.positions?.find(p => p.id === posId);
+    const box = document.getElementById('kervanInlineSim');
+    if (!pos || !box) return;
+
+    const c = calcPosition(pos);
+    const lots = Math.max(0, Math.round(toNum(document.getElementById('inlineLots')?.value)));
+    const price = Math.max(0, toNum(document.getElementById('inlinePrice')?.value));
+    const deduct = !!document.getElementById('inlineDeductCash')?.checked;
+
+    if (lots <= 0 || price <= 0) {
+      box.innerHTML = `<span class="text-slate-400">Adet ve fiyat girdiğinde tahmini tutar, yeni ortalama veya K/Z burada görünür.</span>`;
+      return;
+    }
+
+    const total = lots * price;
+    if (inlineSide === 'BUY') {
+      const newLots = c.lots + lots;
+      const newAvg = newLots > 0 ? (c.totalCost + total) / newLots : price;
+      const cashAfter = toNum(pf.cash) - (deduct ? total : 0);
+      box.innerHTML = `
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums">
+          <span>Alım Tutarı: <strong class="text-white">${fmtTL(total)}</strong></span>
+          <span>Yeni Ort. Maliyet: <strong class="text-amber-300">${fmtTL(newAvg)}</strong> (${fmtNum(newLots, 0)} lot)</span>
+          ${deduct ? `<span>Tahmini Kasa: <strong class="${cashAfter >= 0 ? 'text-emerald-300' : 'text-rose-400'}">${fmtTL(cashAfter)}</strong></span>` : ''}
+        </div>
+      `;
+    } else {
+      const sellLots = Math.min(lots, c.lots);
+      const proceeds = sellLots * price;
+      const pnl = (price - c.avgCost) * sellLots;
+      const cashAfter = toNum(pf.cash) + proceeds;
+      box.innerHTML = `
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums">
+          <span>Satış Tutarı: <strong class="text-white">${fmtTL(proceeds)}</strong></span>
+          <span>Tahmini K/Z: <strong class="${pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${pnl >= 0 ? '+' : ''}${fmtTL(pnl)}</strong></span>
+          <span>Satış Sonrası Kasa: <strong class="text-emerald-300">${fmtTL(cashAfter)}</strong></span>
+        </div>
+      `;
+    }
+  }
+
+  window.setInlineTradeSide = function (posId, side) {
+    inlineSide = side === 'SELL' ? 'SELL' : 'BUY';
+    renderPortfolioTable();
+  };
+
+  window.submitInlineTrade = function (e, posId) {
+    e.preventDefault();
+    const pf = typeof getActivePortfolio === 'function' ? getActivePortfolio() : null;
+    const pos = pf?.positions?.find(p => p.id === posId);
+    if (!pf || !pos) return;
+
+    const c = calcPosition(pos);
+    const lots = Math.round(toNum(document.getElementById('inlineLots')?.value));
+    const price = toNum(document.getElementById('inlinePrice')?.value);
+    const date = document.getElementById('inlineDate')?.value || todayISO();
+    const note = (document.getElementById('inlineNote')?.value || '').trim();
+
+    if (lots <= 0 || price <= 0) {
+      showToast('Geçerli bir lot ve fiyat gir.', 'warn');
+      return;
+    }
+
+    if (inlineSide === 'BUY') {
+      const deduct = !!document.getElementById('inlineDeductCash')?.checked;
+      const total = price * lots;
+      const newLots = c.lots + lots;
+      pos.avgCost = newLots > 0 ? (c.totalCost + total) / newLots : price;
+      pos.lots = newLots;
+      if (deduct) {
+        pf.cash = toNum(pf.cash) - total;
+      }
+      state.transactions.push({
+        id: 'tx_' + Date.now(),
+        date,
+        portfolioId: pf.id,
+        type: 'BUY',
+        ticker: pos.ticker,
+        lots,
+        price,
+        total,
+        pnl: 0,
+        note: note || (pf.mode === 'longterm' ? 'Uzun vade alımı' : 'Hızlı alım')
+      });
+      pf.selectedPosId = pos.id;
+      saveState();
+      showToast(`${pos.ticker}: ${lots} lot alım (${fmtTL(total)}) işlendi.`, 'ok');
+    } else {
+      if (lots > c.lots) {
+        showToast(`Elde ${fmtNum(c.lots, 0)} lot var, daha fazla satamazsın.`, 'warn');
+        return;
+      }
+      const proceeds = price * lots;
+      const pnl = (price - c.avgCost) * lots;
+      pf.cash = toNum(pf.cash) + proceeds;
+      state.transactions.push({
+        id: 'tx_' + Date.now(),
+        date,
+        portfolioId: pf.id,
+        type: 'SELL',
+        ticker: pos.ticker,
+        lots,
+        price,
+        total: proceeds,
+        pnl,
+        note: note || 'Hızlı satış'
+      });
+
+      if (lots >= c.lots) {
+        pf.positions = pf.positions.filter(p => p.id !== pos.id);
+        expandedPosId = null;
+        if (pf.selectedPosId === pos.id) pf.selectedPosId = pf.positions[0]?.id || null;
+      } else {
+        pos.lots = c.lots - lots;
+        pf.selectedPosId = pos.id;
+      }
+      saveState();
+      showToast(`${pos.ticker}: ${lots} lot satış (${pnl >= 0 ? '+' : ''}${fmtTL(pnl)}) işlendi.`, pnl >= 0 ? 'ok' : 'warn');
+    }
+  };
+
+  function buildInlinePanelRow(pf, pos) {
+    const c = calcPosition(pos);
+    const defaultPrice = c.curPrice > 0 ? c.curPrice : c.avgCost;
+    const isBuy = inlineSide === 'BUY';
+    const colSpan = getRowColSpan();
+
+    return `
+      <tr id="kervanInlineRow_${escapeAttr(pos.id)}" class="bg-slate-950/90 border-b border-amber-500/30">
+        <td colspan="${colSpan}" class="p-3 sm:p-4">
+          <div class="bg-cardbg border border-amber-500/35 rounded-2xl p-3.5 sm:p-4 space-y-3 shadow-xl">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-borderline/80 pb-2.5">
+              <div class="flex items-center gap-2 flex-wrap text-xs">
+                <span class="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-300 font-extrabold">${escapeHtml(pos.ticker)}</span>
+                <span class="text-slate-300 tabular-nums">Mevcut: <strong class="text-white">${fmtNum(c.lots, 0)} lot</strong></span>
+                <span class="text-slate-300 tabular-nums">Ort.: <strong class="text-white">${fmtTL(c.avgCost)}</strong></span>
+                <span class="text-slate-300 tabular-nums">Kasa: <strong class="text-emerald-300">${fmtTL(pf.cash)}</strong></span>
+              </div>
+
+              <div class="flex items-center gap-1.5">
+                <div class="flex items-center bg-slate-900 p-1 rounded-xl border border-borderline text-xs">
+                  <button type="button" onclick="setInlineTradeSide('${escapeAttr(pos.id)}', 'BUY')"
+                    class="px-3 py-1 rounded-lg font-bold transition ${isBuy ? 'bg-emerald-500 text-slate-950' : 'text-slate-400 hover:text-white'}">
+                    ALIM
+                  </button>
+                  <button type="button" onclick="setInlineTradeSide('${escapeAttr(pos.id)}', 'SELL')"
+                    class="px-3 py-1 rounded-lg font-bold transition ${!isBuy ? 'bg-rose-500 text-white' : 'text-slate-400 hover:text-white'}">
+                    SATIŞ
+                  </button>
+                </div>
+                <button type="button" onclick="selectPosition('${escapeAttr(pos.id)}')"
+                  class="px-2 py-1 rounded-lg text-xs text-slate-400 hover:text-white bg-slate-900 border border-borderline" title="Kapat">
+                  ✕
+                </button>
+              </div>
+            </div>
+
+            <form onsubmit="submitInlineTrade(event, '${escapeAttr(pos.id)}')" class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end text-xs">
+              <div class="sm:col-span-2">
+                <label class="block text-[11px] text-slate-400 mb-1">Adet (Lot)</label>
+                <input id="inlineLots" type="number" step="1" min="1" ${!isBuy && c.lots > 0 ? `max="${c.lots}"` : ''}
+                  placeholder="0" required oninput="updateInlineCalc('${escapeAttr(pos.id)}')"
+                  class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white tabular-nums focus:outline-none focus:border-amber-400">
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block text-[11px] text-slate-400 mb-1">Fiyat (₺)</label>
+                <input id="inlinePrice" type="text" inputmode="decimal" value="${defaultPrice || ''}"
+                  required oninput="updateInlineCalc('${escapeAttr(pos.id)}')"
+                  class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white tabular-nums focus:outline-none focus:border-amber-400">
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block text-[11px] text-slate-400 mb-1">Tarih</label>
+                <input id="inlineDate" type="date" value="${todayISO()}"
+                  class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-amber-400">
+              </div>
+              <div class="sm:col-span-3">
+                <label class="block text-[11px] text-slate-400 mb-1">Not (isteğe bağlı)</label>
+                <input id="inlineNote" type="text" placeholder="${isBuy ? 'Aylık düzenli alım / kademe' : 'Kâr al / pozisyon azaltma'}"
+                  class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-amber-400">
+              </div>
+              <div class="sm:col-span-3">
+                <button type="submit" class="w-full py-2 rounded-xl font-extrabold transition ${
+                  isBuy
+                    ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+                    : 'bg-rose-500 hover:bg-rose-400 text-white'
+                }">
+                  ${isBuy ? 'Alımı Portföye İşle' : 'Satışı Portföye İşle'}
+                </button>
+              </div>
+
+              ${isBuy ? `
+                <div class="sm:col-span-12 pt-0.5">
+                  <label class="inline-flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer select-none">
+                    <input id="inlineDeductCash" type="checkbox" onchange="updateInlineCalc('${escapeAttr(pos.id)}')"
+                      class="rounded bg-slate-900 border-slate-700">
+                    <span>Alım tutarını bu portföyün serbest nakit kasasından düş</span>
+                  </label>
+                </div>
+              ` : ''}
+            </form>
+
+            <div id="kervanInlineSim" class="bg-slate-950/75 border border-borderline/70 rounded-xl px-3 py-2"></div>
+          </div>
+        </td>
+      </tr>
+    `;
+  }
+
+  window.selectPosition = function (posId) {
+    if (expandedPosId === posId) {
+      expandedPosId = null;
+    } else {
+      expandedPosId = posId;
+    }
+    const pf = typeof getActivePortfolio === 'function' ? getActivePortfolio() : null;
+    if (pf) {
+      pf.selectedPosId = posId;
+      safeSet(STORAGE_KEY, JSON.stringify(state));
+    }
+    renderPortfolioTable();
+    if (typeof renderDetailPanel === 'function') renderDetailPanel();
+  };
+
+  const origRenderTable = window.renderPortfolioTable;
+  window.renderPortfolioTable = function () {
+    origRenderTable.apply(this, arguments);
+
+    const pf = typeof getActivePortfolio === 'function' ? getActivePortfolio() : null;
+    const tbody = document.getElementById('portfolioTableBody');
+    if (!pf || !tbody || !expandedPosId) return;
+
+    const pos = (pf.positions || []).find(p => p.id === expandedPosId);
+    if (!pos) {
+      expandedPosId = null;
+      return;
+    }
+
+    const targetRow = Array.from(tbody.querySelectorAll('tr')).find(tr => {
+      const oc = tr.getAttribute('onclick') || '';
+      return oc.includes(`selectPosition('${pos.id}')`);
+    });
+
+    if (targetRow) {
+      targetRow.insertAdjacentHTML('afterend', buildInlinePanelRow(pf, pos));
+      setTimeout(() => {
+        updateInlineCalc(pos.id);
+        document.getElementById('inlineLots')?.focus();
+      }, 15);
+    }
+  };
+
+  if (typeof renderPortfolioTable === 'function') {
+    renderPortfolioTable();
+  }
+})();
+</script>
+<script>
+/* BIST Kervan - Yama: Biten Ayı '+' Yapma, Küsürat Bırakma & Bütçe Güncelleme Butonu */
+(function () {
+  if (typeof window.saveState !== 'function' || typeof window.deleteTransaction !== 'function') return;
+
+  const monthKeys = () => kervanMonthList().map(m => m.key);
+
+  function ensureDcaRow(pf, rawTicker) {
+    const tk = String(rawTicker || '').trim().toUpperCase();
+    if (!pf || !tk) return null;
+    if (!pf.dcaMatrix || typeof pf.dcaMatrix !== 'object') {
+      pf.dcaMatrix = { startMonthIdx: 4, visibleCount: 6, rows: {} };
+    }
+    if (!pf.dcaMatrix.rows || typeof pf.dcaMatrix.rows !== 'object') {
+      pf.dcaMatrix.rows = {};
+    }
+    if (!pf.dcaMatrix.rows[tk] || typeof pf.dcaMatrix.rows[tk] !== 'object') {
+      pf.dcaMatrix.rows[tk] = { months: {}, refPrice: '', note: '' };
+    }
+    const row = pf.dcaMatrix.rows[tk];
+    if (!row.months || typeof row.months !== 'object') row.months = {};
+    monthKeys().forEach(m => {
+      if (!row.months[m] || typeof row.months[m] !== 'object') {
+        row.months[m] = { status: 'planned', amount: monthlyShare(pf) };
+      }
+    });
+    return row;
+  }
+
+  const r2 = v => Number(toNum(v).toFixed(2));
+
+  function monthlyShare(pf) {
+    const n = kervanCore(pf).length;
+    return n ? Math.round(toNum(pf.monthlyBudget) / n) : 0;
+  }
+
+  function deductFromMatrix(pf, rawTicker, amount) {
+    const dedList = [];
+    let rem = r2(amount);
+    if (!pf || pf.mode !== 'longterm' || rem <= 0) return dedList;
+    const tk = String(rawTicker || '').trim().toUpperCase();
+    const pos = (pf.positions || []).find(p => p.ticker === tk);
+    if (pos && pos.bucket === 'ipo') return dedList;
+    const row = ensureDcaRow(pf, tk);
+    if (!row) return dedList;
+
+    // Yeni eklenen hissenin satırı boşsa önce aylık payla doldur
+    if (monthKeys().slice(1, 13).every(m => row.months[m].status !== 'done' && toNum(row.months[m].amount) <= 0)) {
+      monthKeys().slice(1, 13).forEach(m => { row.months[m].amount = monthlyShare(pf); });
+    }
+
+    for (const mKey of monthKeys()) {
+      if (rem <= 0) break;
+      const cell = row.months[mKey];
+      const cur = r2(cell.amount);
+      if (cell.status === 'done' || cur <= 0) continue;
+      const take = Math.min(cur, rem);
+      cell.amount = r2(cur - take);
+      cell.paid = r2(toNum(cell.paid) + take);
+      cell.status = cell.amount <= 0 ? 'done' : 'planned';
+      rem = r2(rem - take);
+      dedList.push({ monthKey: mKey, amount: take });
+    }
+    return dedList;
+  }
+
+  function restoreToMatrix(pf, rawTicker, dedList) {
+    if (!Array.isArray(dedList) || !dedList.length || !pf) return;
+    const row = ensureDcaRow(pf, rawTicker);
+    if (!row) return;
+    dedList.forEach(item => {
+      const cell = row.months[item.monthKey];
+      if (!cell) return;
+      cell.amount = r2(toNum(cell.amount) + toNum(item.amount));
+      cell.paid = Math.max(0, r2(toNum(cell.paid) - toNum(item.amount)));
+      cell.status = 'planned';
+    });
+  }
+
+  // Yalnızca az önce girilen alımlar düşülür; geçmiş kayıtlara dokunulmaz
+  const origSaveState = window.saveState;
+  window.saveState = function (skipSnapshot = false) {
+    (state.transactions || []).forEach(tx => {
+      if (!tx || tx.type !== 'BUY' || tx._dcaProcessed) return;
+      const age = Date.now() - Number(String(tx.id).split('_')[1]);
+      if (age >= 0 && age < 60000) {
+        const pf = state.portfolios.find(p => p.id === tx.portfolioId);
+        tx._dcaDed = deductFromMatrix(pf, tx.ticker, toNum(tx.total) || toNum(tx.lots) * toNum(tx.price));
+        // Düşülen ay ekranda görünsün
+        if (tx._dcaDed.length) {
+          const mx = pf.dcaMatrix;
+          mx.startMonthIdx = Math.min(monthKeys().length - (mx.visibleCount || 6), Number(tx._dcaDed[0].monthKey));
+        }
+      }
+      tx._dcaProcessed = true;
+    });
+    return origSaveState.apply(this, arguments);
+  };
+
+  window.deleteTransaction = function (txId) {
+    const tx = (state.transactions || []).find(t => t.id === txId);
+    if (!tx) return;
+
+    const pf = (state.portfolios || []).find(p => p.id === tx.portfolioId);
+    const tk = String(tx.ticker || '').trim().toUpperCase();
+    const pos = pf ? (pf.positions || []).find(p => String(p.ticker || '').toUpperCase() === tk) : null;
+    const lots = toNum(tx.lots);
+    const price = toNum(tx.price);
+    const total = toNum(tx.total) || (lots * price);
+
+    if (pf) {
+      if (tx.type === 'BUY') {
+        if (pos) {
+          const curLots = toNum(pos.lots);
+          const curCost = curLots * toNum(pos.avgCost);
+          const nextLots = Math.max(0, curLots - lots);
+          const nextCost = Math.max(0, curCost - total);
+          pos.lots = nextLots;
+          pos.avgCost = nextLots > 0 ? nextCost / nextLots : 0;
+        }
+        pf.cash = toNum(pf.cash) + total;
+        restoreToMatrix(pf, tk, tx._dcaDed);
+      } else if (tx.type === 'SELL') {
+        if (pos) {
+          const curLots = toNum(pos.lots);
+          const nextLots = curLots + lots;
+          const pnl = toNum(tx.pnl);
+          const soldCost = total - pnl;
+          pos.avgCost = nextLots > 0 ? Math.max(0, (curLots * toNum(pos.avgCost) + soldCost) / nextLots) : price;
+          pos.lots = nextLots;
+        } else if (lots > 0) {
+          const pnl = toNum(tx.pnl);
+          const estAvg = lots > 0 ? Math.max(0, (total - pnl) / lots) : price;
+          pf.positions.unshift({
+            id: 'pos_' + Date.now(),
+            ticker: tk,
+            lots,
+            avgCost: estAvg,
+            currentPrice: price || estAvg,
+            dailyChangePct: 0,
+            targetSellPrice: 0,
+            stopPrice: 0,
+            note: 'Silinen satış kaydından geri yüklendi',
+            targets: [],
+            monthlyPlan: makeMonthlyPlan(estAvg, lots),
+            bucket: (pf.ipoTickers || []).includes(tk) ? 'ipo' : 'core',
+            planModel: 2,
+            priceSrc: '',
+            priceAt: ''
+          });
+        }
+        pf.cash = toNum(pf.cash) - total;
+      } else if (tx.type === 'DIVIDEND') {
+        pf.cash = toNum(pf.cash) - total;
+      }
+    }
+
+    state.transactions = (state.transactions || []).filter(t => t.id !== txId);
+    saveState();
+    showToast('İşlem silindi; portföy, kasa ve matris güncellendi.', 'warn');
+  };
+
+  // Güncelle: yalnızca bulunduğumuz aydan SONRAKİ aylar (matris 2027 yılıdır)
+  window.kervanApplyBudgetFromCurrentMonth = function () {
+    const pf = getActivePortfolio();
+    pf.monthlyBudget = Math.max(0, toNum(document.getElementById('kervanBudgetInput')?.value));
+    const syms = kervanCore(pf).map(p => p.ticker).filter(Boolean);
+    const start = Math.max(0, kervanCurrentOffset() + 1);
+    const share = monthlyShare(pf);
+
+    syms.forEach(sym => {
+      const row = ensureDcaRow(pf, sym);
+      monthKeys().slice(start).forEach(m => {
+        const cell = row.months[m];
+        const paid = toNum(cell.paid);
+        if (cell.status === 'done') return; // "+" olan (alınmış) aya dokunulmaz
+        cell.amount = Math.max(0, r2(share - paid));
+        cell.status = paid > 0 && cell.amount <= 0 ? 'done' : 'planned';
+      });
+    });
+
+        saveState(true);
+    showToast(`Sonraki aylar güncellendi: hisse başı ${fmtNum(share, 0)} ₺.`, 'ok');
+  };
+
+  window.kervanMatrixReset = function () {
+    if (!confirm('Bu ay ve sonrasındaki "+" işaretleri ve düşümler silinip bu ay ve sonrası yeniden dağıtılacak. Emin misin?')) return;
+    const pf = getActivePortfolio();
+    kervanCore(pf).forEach(p => {
+      const row = ensureDcaRow(pf, p.ticker);
+      monthKeys().slice(Math.max(0, kervanCurrentOffset())).forEach(m => { row.months[m] = { status: 'planned', amount: monthlyShare(pf), paid: 0 }; });
+    });
+    pf.dcaMatrix.startMonthIdx = Math.max(0, kervanCurrentOffset());
+    // Silinen alımlar sonradan matrise iade edilmesin
+    state.transactions.forEach(t => { if (t.portfolioId === pf.id) delete t._dcaDed; });
+    saveState(true);
+  };
 })();
 </script>
 </body>
