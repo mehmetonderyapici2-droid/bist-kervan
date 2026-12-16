@@ -276,17 +276,7 @@ input[type=number] { -moz-appearance: textfield; }
     </div>
 
     <!-- Grafik 2 & 3 -->
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      <div class="bg-cardbg border border-borderline rounded-2xl p-4 sm:p-5 space-y-2">
-        <h3 class="text-sm font-bold text-white flex items-center gap-2">
-          <i class="fa-solid fa-sack-dollar text-emerald-400"></i>
-          <span>Kümülatif Gerçekleşen K/Z &amp; Temettü Eğrisi</span>
-        </h3>
-        <div class="relative h-60 w-full">
-          <canvas id="realizedChartCanvas"></canvas>
-        </div>
-      </div>
-
+    <div class="grid grid-cols-1 gap-4">
       <div class="bg-cardbg border border-borderline rounded-2xl p-4 sm:p-5 space-y-2">
         <h3 class="text-sm font-bold text-white flex items-center gap-2">
           <i class="fa-solid fa-chart-pie text-sky-400"></i>
@@ -684,6 +674,7 @@ function normalizeState(rawObj) {
         auto: !!f.auto
       })) : [],
       lastAutoDeposit: typeof src.lastAutoDeposit === 'string' ? src.lastAutoDeposit : '',
+      skippedDeposits: Array.isArray(src.skippedDeposits) ? src.skippedDeposits : [],
       dcaMatrix: (src.dcaMatrix && typeof src.dcaMatrix === 'object') ? src.dcaMatrix : null
     };
     kervanSyncIpoTickers(pf);
@@ -794,6 +785,15 @@ function calcPortfolioTotals(pf) {
   const totalWealth = portVal + cashVal + extraVal;
 
   return { portVal, portCost, openPnl, openPnlPct, salesPnl, divTotal, realizedTotal, extraVal, cashVal, totalWealth };
+}
+
+function kervanDaily(positions) {
+  let diff = 0, base = 0;
+  (positions || []).forEach(p => {
+    const val = toNum(calcPosition(p).marketVal), pct = toNum(p.dailyChangePct);
+    if (val > 0 && pct > -100) { const prev = val / (1 + pct / 100); diff += val - prev; base += prev; }
+  });
+  return { diff, base, pct: base > 0 ? (diff / base) * 100 : 0 };
 }
 
 function upsertTodaySnapshotSilent() {
@@ -1858,31 +1858,26 @@ function setCashHistoryFilter(f) {
 
 function kervanRunAutoDeposits(nowOverride) {
   const now = nowOverride || new Date();
-  const today = todayISO();
+  const nowKey = kervanMonthKey(now);
   let added = 0, total = 0;
   state.portfolios.forEach(pf => {
     if (pf.mode !== 'longterm' || toNum(pf.monthlyBudget) <= 0) return;
     if (!Array.isArray(pf.cashFlows)) pf.cashFlows = [];
-    if (!pf.lastAutoDeposit) {
-      pf.lastAutoDeposit = now.getDate() >= 15
-        ? kervanMonthKey(now)
-        : kervanMonthKey(new Date(now.getFullYear(), now.getMonth() - 1, 1));
-    }
-    const parts = pf.lastAutoDeposit.split('-').map(Number);
-    let y = parts[0], m = parts[1];
-    for (let guard = 0; guard < 36; guard++) {
-      m++;
+    // Aralık 2026'dan itibaren vadesi gelen her ayın kaydı var mı diye bakılır
+    for (let y = 2026, m = 12; ; m++) {
       if (m > 12) { m = 1; y++; }
-      const iso = `${y}-${String(m).padStart(2, '0')}-15`;
-      if (iso > today) break;
+      const key = `${y}-${String(m).padStart(2, '0')}`;
+      if (key > nowKey || (key === nowKey && now.getDate() < 15)) break;
+      if ((pf.skippedDeposits || []).includes(key)) continue;
+      if (pf.cashFlows.some(f => f.auto && String(f.date).startsWith(key))) continue;
       const amt = toNum(pf.monthlyBudget);
       pf.cash = toNum(pf.cash) + amt;
       pf.cashFlows.push({
-        id: 'cf_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-        date: iso, type: 'IN', amount: amt,
+        id: 'cf_auto_' + pf.id + '_' + key,
+        date: `${key}-15`, type: 'IN', amount: amt,
         note: `Aylık düzenli bütçe (${KERVAN_TR_MONTHS[m - 1]} ${y})`, auto: true
       });
-      pf.lastAutoDeposit = `${y}-${String(m).padStart(2, '0')}`;
+      pf.lastAutoDeposit = key;
       added++;
       total += amt;
     }
@@ -1942,6 +1937,8 @@ function kervanDeleteCashFlow(id) {
   if (!f) return;
   if (!confirm(`${fmtTL(f.amount)} tutarlı ${f.type === 'IN' ? 'giriş' : 'çıkış'} kaydı silinsin mi?`)) return;
   pf.cash = toNum(pf.cash) + (f.type === 'IN' ? -1 : 1) * toNum(f.amount);
+  const silinen = pf.cashFlows.find(x => x.id === id);
+  if (silinen && silinen.auto) pf.skippedDeposits = [...(pf.skippedDeposits || []), String(silinen.date).slice(0, 7)];
   pf.cashFlows = pf.cashFlows.filter(x => x.id !== id);
   saveState();
   showToast('Kayıt silindi, kasa düzeltildi.', 'warn');
@@ -2150,17 +2147,26 @@ function renderZReportTable() {
   const enriched = asc.map((s, idx) => {
     const val = chartScope === 'all' ? toNum(s.value) : toNum(s.byPf?.[pf.id]?.value);
     const cost = chartScope === 'all' ? toNum(s.cost) : toNum(s.byPf?.[pf.id]?.cost);
-    const prev = idx > 0 ? asc[idx - 1] : null;
-    const prevVal = prev
-      ? (chartScope === 'all' ? toNum(prev.value) : toNum(prev.byPf?.[pf.id]?.value))
-      : null;
-
-    const dailyDiff = prevVal !== null ? val - prevVal : 0;
-    const dailyPct = (prevVal !== null && prevVal > 0) ? (dailyDiff / prevVal) * 100 : 0;
-    const cumPnl = val - cost;
+    const days = (chartScope === 'all' ? Object.values(s.byPf || {}) : [s.byPf?.[pf.id]])
+      .filter(d => d && d.dayBase !== undefined);
+    const hasDay = days.length > 0;
+    const dailyDiff = days.reduce((a, d) => a + toNum(d.dayDiff), 0);
+    const dayBase = days.reduce((a, d) => a + toNum(d.dayBase), 0);
+    const dailyPct = dayBase > 0 ? (dailyDiff / dayBase) * 100 : 0;
+const cumPnl = val - cost;
     const cumPct = cost > 0 ? (cumPnl / cost) * 100 : 0;
 
-    return { date: s.date, val, cost, dailyDiff, dailyPct, hasPrev: prevVal !== null, cumPnl, cumPct };
+    // Günlük kaydı olmayan eski günler: açık K/Z'nin önceki kayda göre farkı (yaklaşık)
+    let diff = dailyDiff, pct = dailyPct, approx = false;
+    const prev = idx > 0 ? asc[idx - 1] : null;
+    const old = prev && (chartScope === 'all' ? prev : prev.byPf?.[pf.id]);
+    if (!hasDay && old && toNum(old.value) > 0) {
+      diff = cumPnl - (toNum(old.value) - toNum(old.cost));
+      pct = (diff / toNum(old.value)) * 100;
+      approx = true;
+    }
+
+    return { date: s.date, val, cost, dailyDiff: diff, dailyPct: pct, hasDay: hasDay || approx, approx, cumPnl, cumPct };
   }).reverse();
 
   if (badgeEl) badgeEl.textContent = `${enriched.length} Gün`;
@@ -2183,8 +2189,8 @@ function renderZReportTable() {
         </td>
         <td class="py-2.5 px-3 text-right tabular-nums font-bold text-white whitespace-nowrap">${fmtTL(r.val)}</td>
         <td class="py-2.5 px-3 text-right tabular-nums text-slate-300 whitespace-nowrap">${fmtTL(r.cost)}</td>
-        <td class="py-2.5 px-3 text-right tabular-nums font-semibold whitespace-nowrap ${!r.hasPrev ? 'text-slate-500' : (dPos ? 'text-emerald-400' : 'text-rose-400')}">
-          ${!r.hasPrev ? 'Başlangıç' : `${dPos ? '+' : ''}${fmtTL(r.dailyDiff)} (${dPos ? '+' : ''}${fmtNum(r.dailyPct, 2)}%)`}
+        <td class="py-2.5 px-3 text-right tabular-nums font-semibold whitespace-nowrap ${!r.hasDay ? 'text-slate-500' : (dPos ? 'text-emerald-400' : 'text-rose-400')}">
+          ${!r.hasDay ? '—' : `${r.approx ? '≈ ' : ''}${dPos ? '+' : ''}${fmtTL(r.dailyDiff)} (${dPos ? '+' : ''}${fmtNum(r.dailyPct, 2)}%)`}
         </td>
         <td class="py-2.5 px-3 text-right tabular-nums font-bold whitespace-nowrap ${cPos ? 'text-emerald-400' : 'text-rose-400'}">
           ${cPos ? '+' : ''}${fmtTL(r.cumPnl)} <span class="text-[11px] font-medium">(${cPos ? '+' : ''}${fmtNum(r.cumPct, 2)}%)</span>
@@ -2275,32 +2281,6 @@ function drawCharts(pf, scopedTx) {
             { label: 'Toplam Değer (₺)', data: gValues, borderColor: '#f59e0b', backgroundColor: 'rgba(245,158,11,0.12)', fill: true, tension: 0.3 },
             { label: 'Yatırılan Maliyet (₺)', data: gCosts, borderColor: '#38bdf8', borderDash: [5, 5], tension: 0.3 }
           ]
-        },
-        options: {
-          responsive: true, maintainAspectRatio: false,
-          plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 11 } } } },
-          scales: {
-            x: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(148,163,184,0.08)' } },
-            y: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(148,163,184,0.08)' } }
-          }
-        }
-      });
-    }
-
-    const realizedEvents = scopedTx.filter(tx => tx.type === 'SELL' || tx.type === 'DIVIDEND')
-      .slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
-    let running = 0;
-    const rLabels = realizedEvents.length ? realizedEvents.map(e => `${fmtDateTR(e.date)} (${e.ticker})`) : [fmtDateTR(todayISO())];
-    const rVals = realizedEvents.length ? realizedEvents.map(e => { running += (e.type === 'SELL' ? toNum(e.pnl) : toNum(e.total)); return Number(running.toFixed(2)); }) : [0];
-
-    if (chartInstances.realized) chartInstances.realized.destroy();
-    const rCtx = document.getElementById('realizedChartCanvas');
-    if (rCtx) {
-      chartInstances.realized = new Chart(rCtx, {
-        type: 'line',
-        data: {
-          labels: rLabels,
-          datasets: [{ label: 'Kümülatif K/Z + Temettü (₺)', data: rVals, borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.14)', fill: true, tension: 0.25 }]
         },
         options: {
           responsive: true, maintainAspectRatio: false,
@@ -3171,6 +3151,7 @@ function exportTransactionsCSV() {
 
 // ==================== ANA RENDER & BAŞLATMA ====================
 function renderAll() {
+  kervanRunAutoDeposits();
   renderFxBadges();
   renderHeaderPortfolioMenu();
   renderModeStatusStrip();
@@ -3182,6 +3163,8 @@ function renderAll() {
   renderCashAndLogs();
   if (state.activeTab === 'charts') renderChartsTab();
 }
+
+document.addEventListener('visibilitychange', () => { if (!document.hidden) renderAll(); });
 
 function initApp() {
   try {
@@ -4749,20 +4732,10 @@ if (document.readyState === 'loading') {
 
   // Günlük performans: hisselerin günlük % değişiminden TL ve yüzde
   const dailyBadge = (positions) => {
-    let diff = 0, base = 0;
-    positions.forEach(pos => {
-      const val = toNum(calcPosition(pos).marketVal);
-      const pct = toNum(pos.dailyChangePct);
-      if (val > 0 && pct > -100) {
-        const prev = val / (1 + pct / 100);
-        diff += val - prev;
-        base += prev;
-      }
-    });
-    const rate = base > 0 ? (diff / base) * 100 : 0;
+    const { diff, pct: rate } = kervanDaily(positions);
     const color = diff > 0 ? 'text-emerald-400' : diff < 0 ? 'text-rose-400' : 'text-slate-400';
     const sign = diff > 0 ? '+' : '';
-    return `<span class="ml-auto text-[11px] font-bold tabular-nums whitespace-nowrap ${color}" title="Günlük hisse performansı">${sign}${fmtNum(rate, 2)}%</span>`;
+    return `<span class="ml-auto text-[11px] font-bold tabular-nums whitespace-nowrap ${color}" title="Günlük hisse performansı">${sign}${fmtNum(diff, 0)} ₺ (${sign}${fmtNum(rate, 2)}%)</span>`;
   };
 
   function renderUnifiedPortfolioStrip() {
@@ -5105,7 +5078,10 @@ if (document.readyState === 'loading') {
       const pfVal = Number(toNum(t.totalWealth).toFixed(2));
       const pfCost = Number((toNum(t.portCost) + toNum(t.cashVal) + toNum(t.extraVal)).toFixed(2));
 
+      const gun = kervanDaily(pf.positions);
+      const haftaSonu = [0, 6].includes(new Date(date + 'T12:00:00').getDay());
       byPf[pf.id] = {
+        ...(haftaSonu ? {} : { dayDiff: Number(gun.diff.toFixed(2)), dayBase: Number(gun.base.toFixed(2)) }),
         value: pfVal,
         cost: pfCost,
         allValue: pfVal,
