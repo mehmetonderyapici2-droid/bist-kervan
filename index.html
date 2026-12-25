@@ -120,7 +120,7 @@ input[type=number] { -moz-appearance: textfield; }
       <div class="flex items-center gap-2 flex-wrap">
         <h2 id="activePortfolioHeading" class="text-sm sm:text-base font-semibold text-white">Portföy Listesi</h2>
         <span id="posCountBadge" class="text-xs px-2 py-0.5 rounded-lg bg-slate-800 text-slate-300">0 Hisse</span>
-        <span class="text-xs text-slate-400 hidden sm:inline">• Başlıklara tıklayarak sıralayabilir, satıra tıklayarak detayı açabilirsin</span>
+        <span class="text-xs text-slate-400 hidden sm:inline">• Başlıklara tıklayarak sıralayabilir, işlem için AL / SAT düğmesini kullan</span>
       </div>
       <button type="button" onclick="openAddPositionModal()" class="px-3.5 py-2 sm:py-1.5 rounded-xl text-xs sm:text-sm font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950 transition flex items-center gap-1.5 shadow-sm">
         <i class="fa-solid fa-plus"></i>
@@ -1199,10 +1199,14 @@ function renderPortfolioTable() {
           ${isPos ? '+' : ''}${fmtTL(c.pnl)} <span class="text-xs font-medium">(${isPos ? '+' : ''}${fmtNum(c.pnlPct, 1)}%)</span>
         </td>
         <td class="py-2.5 px-3 text-center whitespace-nowrap" onclick="event.stopPropagation()">
+          <button type="button" onclick="openTradeModal('${pos.id}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40">AL / SAT</button>
+          ${pf.mode !== 'longterm' ? `<button type="button" onclick="kvOpenDetail('${pos.id}')" class="kv-mob ml-1 px-2.5 py-1.5 rounded-lg text-xs bg-slate-800 text-slate-200 border border-slate-700">Detay</button>` : ''}
+          <button type="button" onclick="kvRowMenu('${pos.id}')" title="Diğer işlemler" class="kv-mob ml-1 px-2.5 py-1.5 rounded-lg text-xs bg-slate-800 text-slate-300 border border-slate-700">⋯</button>
+          <span class="kv-desk">
           <button type="button" onclick="openEditPositionModal('${pos.id}')" title="Düzenle (kod, lot, maliyet)" class="p-1.5 rounded-lg text-xs text-slate-400 hover:text-sky-300 hover:bg-slate-800 mr-0.5"><i class="fa-solid fa-pen"></i></button>
           <button type="button" onclick="kervanAskBucket('${pos.id}')" title="Türü değiştir (Rutin ⇄ Halka Arz)" class="p-1.5 rounded-lg text-xs hover:bg-slate-800 mr-1 ${pos.bucket === 'ipo' ? 'text-amber-300' : 'text-slate-400'}"><i class="fa-solid fa-rocket"></i></button>
-          <button type="button" onclick="openSellModal('${pos.id}')" class="px-2 py-1 rounded-lg text-xs font-semibold bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 transition">SAT</button>
           <button type="button" onclick="confirmDeletePosition('${pos.id}')" class="p-1.5 rounded-lg text-xs text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition ml-0.5" title="Sil"><i class="fa-solid fa-trash"></i></button>
+          </span>
         </td>
       </tr>
     `;
@@ -1481,7 +1485,7 @@ function renderDetailPanel() {
           <button type="button" onclick="kervanAskBucket('${pos.id}')" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition ${pos.bucket === 'ipo' ? 'bg-amber-500/15 text-amber-300 border-amber-500/40' : 'bg-slate-800 text-slate-200 border-slate-700'}" title="Türü değiştir">
             <i class="fa-solid fa-rocket mr-1"></i>${pos.bucket === 'ipo' ? 'Halka Arz' : (pf.mode === 'trade' ? 'Trade' : 'Uzun Vade')} <i class="fa-solid fa-right-left ml-1 text-[10px]"></i>
           </button>
-          <button type="button" onclick="openSellModal('${pos.id}')" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 transition">SAT</button>
+          <button type="button" onclick="openSellModal('${pos.id}')" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 transition">AL / SAT</button>
         </div>
       </div>
 
@@ -5130,278 +5134,7 @@ if (document.readyState === 'loading') {
   }
 })();
 </script>
-<script>
-/* BIST Kervan - Yama: Portföy Tablosunda Tıklanan Hissenin Hemen Altında Alım / Satım Paneli */
-(function () {
-  if (typeof window.renderPortfolioTable !== 'function' || typeof window.selectPosition !== 'function') return;
 
-  let expandedPosId = null;
-  let inlineSide = 'BUY'; // 'BUY' | 'SELL'
-
-  function getRowColSpan() {
-    const headRow = document.getElementById('portfolioTableHeadRow');
-    const thCount = headRow ? headRow.children.length : 8;
-    return Math.max(1, thCount);
-  }
-
-  function updateInlineCalc(posId) {
-    const pf = typeof getActivePortfolio === 'function' ? getActivePortfolio() : null;
-    const pos = pf?.positions?.find(p => p.id === posId);
-    const box = document.getElementById('kervanInlineSim');
-    if (!pos || !box) return;
-
-    const c = calcPosition(pos);
-    const lots = Math.max(0, Math.round(toNum(document.getElementById('inlineLots')?.value)));
-    const price = Math.max(0, toNum(document.getElementById('inlinePrice')?.value));
-    const deduct = !!document.getElementById('inlineDeductCash')?.checked;
-
-    if (lots <= 0 || price <= 0) {
-      box.innerHTML = `<span class="text-slate-400">Adet ve fiyat girdiğinde tahmini tutar, yeni ortalama veya K/Z burada görünür.</span>`;
-      return;
-    }
-
-    const total = lots * price;
-    if (inlineSide === 'BUY') {
-      const newLots = c.lots + lots;
-      const newAvg = newLots > 0 ? (c.totalCost + total) / newLots : price;
-      const cashAfter = toNum(pf.cash) - (deduct ? total : 0);
-      box.innerHTML = `
-        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums">
-          <span>Alım Tutarı: <strong class="text-white">${fmtTL(total)}</strong></span>
-          <span>Yeni Ort. Maliyet: <strong class="text-amber-300">${fmtTL(newAvg)}</strong> (${fmtNum(newLots, 0)} lot)</span>
-          ${deduct ? `<span>Tahmini Kasa: <strong class="${cashAfter >= 0 ? 'text-emerald-300' : 'text-rose-400'}">${fmtTL(cashAfter)}</strong></span>` : ''}
-        </div>
-      `;
-    } else {
-      const sellLots = Math.min(lots, c.lots);
-      const proceeds = sellLots * price;
-      const pnl = (price - c.avgCost) * sellLots;
-      const cashAfter = toNum(pf.cash) + proceeds;
-      box.innerHTML = `
-        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums">
-          <span>Satış Tutarı: <strong class="text-white">${fmtTL(proceeds)}</strong></span>
-          <span>Tahmini K/Z: <strong class="${pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${pnl >= 0 ? '+' : ''}${fmtTL(pnl)}</strong></span>
-          <span>Satış Sonrası Kasa: <strong class="text-emerald-300">${fmtTL(cashAfter)}</strong></span>
-        </div>
-      `;
-    }
-  }
-
-  window.setInlineTradeSide = function (posId, side) {
-    inlineSide = side === 'SELL' ? 'SELL' : 'BUY';
-    renderPortfolioTable();
-  };
-
-  window.submitInlineTrade = function (e, posId) {
-    e.preventDefault();
-    const pf = typeof getActivePortfolio === 'function' ? getActivePortfolio() : null;
-    const pos = pf?.positions?.find(p => p.id === posId);
-    if (!pf || !pos) return;
-
-    const c = calcPosition(pos);
-    const lots = Math.round(toNum(document.getElementById('inlineLots')?.value));
-    const price = toNum(document.getElementById('inlinePrice')?.value);
-    const date = document.getElementById('inlineDate')?.value || todayISO();
-    const note = (document.getElementById('inlineNote')?.value || '').trim();
-
-    if (lots <= 0 || price <= 0) {
-      showToast('Geçerli bir lot ve fiyat gir.', 'warn');
-      return;
-    }
-
-    if (inlineSide === 'BUY') {
-      const deduct = !!document.getElementById('inlineDeductCash')?.checked;
-      const total = price * lots;
-      const newLots = c.lots + lots;
-      pos.avgCost = newLots > 0 ? (c.totalCost + total) / newLots : price;
-      pos.lots = newLots;
-      if (deduct) {
-        pf.cash = toNum(pf.cash) - total;
-      }
-      state.transactions.push({
-        id: 'tx_' + Date.now(),
-        date,
-        portfolioId: pf.id,
-        type: 'BUY',
-        ticker: pos.ticker,
-        lots,
-        price,
-        total,
-        pnl: 0,
-        note: note || (pf.mode === 'longterm' ? 'Uzun vade alımı' : 'Hızlı alım')
-      });
-      pf.selectedPosId = pos.id;
-      saveState();
-      showToast(`${pos.ticker}: ${lots} lot alım (${fmtTL(total)}) işlendi.`, 'ok');
-    } else {
-      if (lots > c.lots) {
-        showToast(`Elde ${fmtNum(c.lots, 0)} lot var, daha fazla satamazsın.`, 'warn');
-        return;
-      }
-      const proceeds = price * lots;
-      const pnl = (price - c.avgCost) * lots;
-      pf.cash = toNum(pf.cash) + proceeds;
-      state.transactions.push({
-        id: 'tx_' + Date.now(),
-        date,
-        portfolioId: pf.id,
-        type: 'SELL',
-        ticker: pos.ticker,
-        lots,
-        price,
-        total: proceeds,
-        pnl,
-        note: note || 'Hızlı satış'
-      });
-
-      if (lots >= c.lots) {
-        pf.positions = pf.positions.filter(p => p.id !== pos.id);
-        expandedPosId = null;
-        if (pf.selectedPosId === pos.id) pf.selectedPosId = pf.positions[0]?.id || null;
-      } else {
-        pos.lots = c.lots - lots;
-        pf.selectedPosId = pos.id;
-      }
-      saveState();
-      showToast(`${pos.ticker}: ${lots} lot satış (${pnl >= 0 ? '+' : ''}${fmtTL(pnl)}) işlendi.`, pnl >= 0 ? 'ok' : 'warn');
-    }
-  };
-
-  function buildInlinePanelRow(pf, pos) {
-    const c = calcPosition(pos);
-    const defaultPrice = c.curPrice > 0 ? c.curPrice : c.avgCost;
-    const isBuy = inlineSide === 'BUY';
-    const colSpan = getRowColSpan();
-
-    return `
-      <tr id="kervanInlineRow_${escapeAttr(pos.id)}" class="bg-slate-950/90 border-b border-amber-500/30">
-        <td colspan="${colSpan}" class="p-3 sm:p-4">
-          <div class="bg-cardbg border border-amber-500/35 rounded-2xl p-3.5 sm:p-4 space-y-3 shadow-xl">
-            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-borderline/80 pb-2.5">
-              <div class="flex items-center gap-2 flex-wrap text-xs">
-                <span class="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-300 font-extrabold">${escapeHtml(pos.ticker)}</span>
-                <span class="text-slate-300 tabular-nums">Mevcut: <strong class="text-white">${fmtNum(c.lots, 0)} lot</strong></span>
-                <span class="text-slate-300 tabular-nums">Ort.: <strong class="text-white">${fmtTL(c.avgCost)}</strong></span>
-                <span class="text-slate-300 tabular-nums">Kasa: <strong class="text-emerald-300">${fmtTL(pf.cash)}</strong></span>
-              </div>
-
-              <div class="flex items-center gap-1.5">
-                <div class="flex items-center bg-slate-900 p-1 rounded-xl border border-borderline text-xs">
-                  <button type="button" onclick="setInlineTradeSide('${escapeAttr(pos.id)}', 'BUY')"
-                    class="px-3 py-1 rounded-lg font-bold transition ${isBuy ? 'bg-emerald-500 text-slate-950' : 'text-slate-400 hover:text-white'}">
-                    ALIM
-                  </button>
-                  <button type="button" onclick="setInlineTradeSide('${escapeAttr(pos.id)}', 'SELL')"
-                    class="px-3 py-1 rounded-lg font-bold transition ${!isBuy ? 'bg-rose-500 text-white' : 'text-slate-400 hover:text-white'}">
-                    SATIŞ
-                  </button>
-                </div>
-                <button type="button" onclick="selectPosition('${escapeAttr(pos.id)}')"
-                  class="px-2 py-1 rounded-lg text-xs text-slate-400 hover:text-white bg-slate-900 border border-borderline" title="Kapat">
-                  ✕
-                </button>
-              </div>
-            </div>
-
-            <form onsubmit="submitInlineTrade(event, '${escapeAttr(pos.id)}')" class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end text-xs">
-              <div class="sm:col-span-2">
-                <label class="block text-[11px] text-slate-400 mb-1">Adet (Lot)</label>
-                <input id="inlineLots" type="number" step="1" min="1" ${!isBuy && c.lots > 0 ? `max="${c.lots}"` : ''}
-                  placeholder="0" required oninput="updateInlineCalc('${escapeAttr(pos.id)}')"
-                  class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white tabular-nums focus:outline-none focus:border-amber-400">
-              </div>
-              <div class="sm:col-span-2">
-                <label class="block text-[11px] text-slate-400 mb-1">Fiyat (₺)</label>
-                <input id="inlinePrice" type="text" inputmode="decimal" value="${defaultPrice || ''}"
-                  required oninput="updateInlineCalc('${escapeAttr(pos.id)}')"
-                  class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white tabular-nums focus:outline-none focus:border-amber-400">
-              </div>
-              <div class="sm:col-span-2">
-                <label class="block text-[11px] text-slate-400 mb-1">Tarih</label>
-                <input id="inlineDate" type="date" value="${todayISO()}"
-                  class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-amber-400">
-              </div>
-              <div class="sm:col-span-3">
-                <label class="block text-[11px] text-slate-400 mb-1">Not (isteğe bağlı)</label>
-                <input id="inlineNote" type="text" placeholder="${isBuy ? 'Aylık düzenli alım / kademe' : 'Kâr al / pozisyon azaltma'}"
-                  class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-amber-400">
-              </div>
-              <div class="sm:col-span-3">
-                <button type="submit" class="w-full py-2 rounded-xl font-extrabold transition ${
-                  isBuy
-                    ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
-                    : 'bg-rose-500 hover:bg-rose-400 text-white'
-                }">
-                  ${isBuy ? 'Alımı Portföye İşle' : 'Satışı Portföye İşle'}
-                </button>
-              </div>
-
-              ${isBuy ? `
-                <div class="sm:col-span-12 pt-0.5">
-                  <label class="inline-flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer select-none">
-                    <input id="inlineDeductCash" type="checkbox" onchange="updateInlineCalc('${escapeAttr(pos.id)}')"
-                      class="rounded bg-slate-900 border-slate-700">
-                    <span>Alım tutarını bu portföyün serbest nakit kasasından düş</span>
-                  </label>
-                </div>
-              ` : ''}
-            </form>
-
-            <div id="kervanInlineSim" class="bg-slate-950/75 border border-borderline/70 rounded-xl px-3 py-2"></div>
-          </div>
-        </td>
-      </tr>
-    `;
-  }
-
-  window.selectPosition = function (posId) {
-    if (expandedPosId === posId) {
-      expandedPosId = null;
-    } else {
-      expandedPosId = posId;
-    }
-    const pf = typeof getActivePortfolio === 'function' ? getActivePortfolio() : null;
-    if (pf) {
-      pf.selectedPosId = posId;
-      safeSet(STORAGE_KEY, JSON.stringify(state));
-    }
-    renderPortfolioTable();
-    if (typeof renderDetailPanel === 'function') renderDetailPanel();
-  };
-
-  const origRenderTable = window.renderPortfolioTable;
-  window.renderPortfolioTable = function () {
-    origRenderTable.apply(this, arguments);
-
-    const pf = typeof getActivePortfolio === 'function' ? getActivePortfolio() : null;
-    const tbody = document.getElementById('portfolioTableBody');
-    if (!pf || !tbody || !expandedPosId) return;
-
-    const pos = (pf.positions || []).find(p => p.id === expandedPosId);
-    if (!pos) {
-      expandedPosId = null;
-      return;
-    }
-
-    const targetRow = Array.from(tbody.querySelectorAll('tr')).find(tr => {
-      const oc = tr.getAttribute('onclick') || '';
-      return oc.includes(`selectPosition('${pos.id}')`);
-    });
-
-    if (targetRow) {
-      targetRow.insertAdjacentHTML('afterend', buildInlinePanelRow(pf, pos));
-      setTimeout(() => {
-        updateInlineCalc(pos.id);
-        document.getElementById('inlineLots')?.focus();
-      }, 15);
-    }
-  };
-
-  if (typeof renderPortfolioTable === 'function') {
-    renderPortfolioTable();
-  }
-})();
-</script>
 <script>
 /* BIST Kervan - Yama: Biten Ayı '+' Yapma, Küsürat Bırakma & Bütçe Güncelleme Butonu */
 (function () {
@@ -5599,6 +5332,173 @@ if (document.readyState === 'loading') {
     state.transactions.forEach(t => { if (t.portfolioId === pf.id) delete t._dcaDed; });
     saveState(true);
   };
+})();
+</script>
+
+<style>
+.kv-mob{display:none}
+@media (max-width:767px){
+  .kv-mob{display:inline-block}
+  .kv-desk{display:none}
+  #selectedDetailPanel.kv-full{display:block!important;position:fixed;inset:0;z-index:40;overflow-y:auto;border-radius:0;padding-top:60px;padding-bottom:40px}
+}
+#kvClose{position:fixed;top:12px;right:12px;z-index:41}
+</style>
+<script>
+/* BIST Kervan - Yama: Tek AL / SAT kutusu + telefonda tam ekran detay */
+(function () {
+  let side = 'BUY', how = 'now', detailId = null;
+  const $ = id => document.getElementById(id);
+  const findPos = id => getActivePortfolio().positions.find(p => p.id === id);
+  const inp = 'w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white';
+  const tab = (on, color) => `flex-1 py-2 rounded-lg text-xs font-bold ${on ? color : 'text-slate-400'}`;
+  const field = (label, html) => `<div><label class="block text-xs text-slate-400 mb-1">${label}</label>${html}</div>`;
+
+  window.kvCloseDetail = function () {
+    detailId = null;
+    $('selectedDetailPanel').classList.remove('kv-full');
+    $('kvClose')?.remove();
+  };
+  window.kvOpenDetail = function (id) {
+    const pf = getActivePortfolio();
+    pf.selectedPosId = detailId = id;
+    renderPortfolioTable();
+    renderDetailPanel();
+    $('selectedDetailPanel').classList.add('kv-full');
+    if (!$('kvClose')) document.body.insertAdjacentHTML('beforeend', '<button id="kvClose" type="button" onclick="kvCloseDetail()" class="kv-mob px-3 py-2 rounded-xl text-xs font-bold bg-amber-500 text-slate-950">✕ Kapat</button>');
+  };
+
+  // Telefonda satıra dokunmak hiçbir şey yapmaz; PC'de hisseyi seçer
+  window.selectPosition = function (id) {
+    if (window.matchMedia('(max-width:767px)').matches) return;
+    getActivePortfolio().selectedPosId = id;
+    safeSet(STORAGE_KEY, JSON.stringify(state));
+    renderPortfolioTable();
+    renderDetailPanel();
+  };
+
+  window.kvRowMenu = function (id) {
+    const pos = findPos(id);
+    if (!pos) return;
+    const b = (fn, text) => `<button type="button" onclick="closeModal();${fn}('${id}')" class="w-full py-2.5 rounded-xl bg-slate-800 text-slate-100 text-sm mb-2">${text}</button>`;
+    openModal(pos.ticker, b('openEditPositionModal', 'Düzenle') + b('kervanAskBucket', 'Türü değiştir') + b('confirmDeletePosition', 'Sil'));
+  };
+
+  window.openTradeModal = function (id, startSide) {
+    const pf = getActivePortfolio();
+    const pos = findPos(id);
+    if (!pos) return;
+    const c = calcPosition(pos);
+    side = startSide || 'BUY';
+    how = 'now';
+    openModal(`${pos.ticker} — Alım / Satım`, `
+      <form onsubmit="kvSubmit(event,'${id}')" oninput="kvPreview('${id}')" class="space-y-3">
+        <div class="text-xs text-slate-400">Mevcut: <b class="text-white">${fmtNum(c.lots, 0)} lot</b> • Ort.: <b class="text-white">${fmtTL(c.avgCost)}</b> • Güncel: <b class="text-white">${fmtTL(c.curPrice)}</b> • Nakit: <b class="text-emerald-300">${fmtTL(pf.cash)}</b></div>
+        <div class="flex bg-slate-900 p-1 rounded-xl">
+          <button type="button" id="kvBuy" onclick="kvSide('BUY','${id}')">AL</button>
+          <button type="button" id="kvSell" onclick="kvSide('SELL','${id}')">SAT</button>
+        </div>
+        ${pf.mode !== 'longterm' ? `<div class="flex bg-slate-900 p-1 rounded-xl">
+          <button type="button" id="kvNow" onclick="kvHow('now','${id}')">Hemen işle</button>
+          <button type="button" id="kvWait" onclick="kvHow('wait','${id}')">Bekleyen emir</button>
+        </div>` : ''}
+        <div class="grid grid-cols-2 gap-2.5">
+          ${field('Fiyat ₺', `<input id="kvPrice" type="text" inputmode="decimal" required value="${c.curPrice || c.avgCost || ''}" class="${inp}">`)}
+          ${field('Adet (Lot)', `<input id="kvLots" type="number" step="1" min="1" required class="${inp}">`)}
+        </div>
+        <div id="kvQuick" class="flex gap-2">${[25, 50, 100].map(p => `<button type="button" onclick="kvPct(${p},'${id}')" class="flex-1 py-1.5 rounded-lg text-xs bg-slate-800 text-slate-200">%${p}</button>`).join('')}</div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div id="kvDateBox">${field('Tarih', `<input id="kvDate" type="date" value="${todayISO()}" class="${inp}">`)}</div>
+          ${field('Not', `<input id="kvNote" type="text" class="${inp}">`)}
+        </div>
+        <label id="kvDedBox" class="flex items-center gap-2 text-xs text-slate-300"><input id="kvDed" type="checkbox" checked> Alım tutarını nakit kasadan düş</label>
+        <div id="kvInfo" class="text-xs text-slate-300 bg-slate-900 rounded-xl px-3 py-2"></div>
+        <button id="kvGo" type="submit"></button>
+      </form>`);
+    kvPreview(id);
+  };
+  openSellModal = id => openTradeModal(id, 'SELL');
+
+  window.kvSide = (s, id) => { side = s; kvPreview(id); };
+  window.kvHow = (h, id) => { how = h; kvPreview(id); };
+  window.kvPct = (p, id) => {
+    $('kvLots').value = Math.max(1, Math.floor(calcPosition(findPos(id)).lots * p / 100));
+    kvPreview(id);
+  };
+
+  window.kvPreview = function (id) {
+    const pf = getActivePortfolio(), pos = findPos(id);
+    if (!pos) return;
+    const c = calcPosition(pos), buy = side === 'BUY', now = how === 'now';
+    const price = toNum($('kvPrice').value), lots = Math.round(toNum($('kvLots').value)), total = price * lots;
+    $('kvBuy').className = tab(buy, 'bg-emerald-500 text-slate-950');
+    $('kvSell').className = tab(!buy, 'bg-rose-500 text-white');
+    if ($('kvNow')) {
+      $('kvNow').className = tab(now, 'bg-slate-700 text-white');
+      $('kvWait').className = tab(!now, 'bg-slate-700 text-white');
+    }
+    $('kvQuick').style.display = buy ? 'none' : '';
+    $('kvDateBox').style.display = now ? '' : 'none';
+    $('kvDedBox').style.display = buy && now ? '' : 'none';
+
+    let info = 'Fiyat ve lot girince özet burada görünür.';
+    if (price > 0 && lots > 0) {
+      if (!buy && lots > c.lots) info = `<span class="text-rose-400">Elde ${fmtNum(c.lots, 0)} lot var, daha fazla satılamaz.</span>`;
+      else if (buy) {
+        const after = toNum(pf.cash) - (!now || $('kvDed').checked ? total : 0);
+        info = `Tutar: <b>${fmtTL(total)}</b><br>Yeni ort.: <b>${fmtTL((c.totalCost + total) / (c.lots + lots))}</b> (${fmtNum(c.lots + lots, 0)} lot)<br>Kalan nakit: <b>${fmtTL(after)}</b>`
+          + (total > toNum(pf.cash) ? '<br><span class="text-amber-300">Uyarı: tutar mevcut nakitten fazla.</span>' : '');
+      } else {
+        const pnl = (price - c.avgCost) * lots;
+        info = `Satış tutarı: <b>${fmtTL(total)}</b><br>K/Z: <b class="${pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${fmtTL(pnl)}</b><br>Kalan: <b>${fmtNum(c.lots - lots, 0)} lot</b>`;
+      }
+    }
+    $('kvInfo').innerHTML = info;
+    $('kvGo').textContent = now ? (buy ? 'Alımı işle' : 'Satışı işle') : (buy ? 'Alış emrini kaydet' : 'Satış emrini kaydet');
+    $('kvGo').className = `w-full py-2.5 rounded-xl font-bold ${buy ? 'bg-emerald-500 text-slate-950' : 'bg-rose-500 text-white'}`;
+  };
+
+  window.kvSubmit = function (e, id) {
+    e.preventDefault();
+    const pf = getActivePortfolio(), pos = findPos(id);
+    if (!pos) return;
+    const c = calcPosition(pos), buy = side === 'BUY';
+    const price = toNum($('kvPrice').value), lots = Math.round(toNum($('kvLots').value));
+    const note = $('kvNote').value.trim();
+    if (price <= 0 || lots <= 0) return showToast('Geçerli bir fiyat ve lot gir.', 'warn');
+    if (!buy && lots > c.lots) return showToast(`Elde ${fmtNum(c.lots, 0)} lot var.`, 'warn');
+
+    if (how === 'wait') {
+      (pos.targets = pos.targets || []).unshift({ id: 'ord_' + Date.now(), side, price, lots, note, status: 'PENDING', executedAt: '', planAlloc: [] });
+      closeModal();
+      saveState(true);
+      return showToast(`${pos.ticker} için bekleyen ${buy ? 'alış' : 'satış'} emri kaydedildi.`, 'ok');
+    }
+
+    const total = price * lots;
+    const pnl = buy ? 0 : (price - c.avgCost) * lots;
+    if (buy) {
+      pos.avgCost = (c.totalCost + total) / (c.lots + lots);
+      pos.lots = c.lots + lots;
+      if ($('kvDed').checked) pf.cash = toNum(pf.cash) - total;
+      if (pf.mode === 'longterm' && pos.bucket !== 'ipo') kervanAllocPlan(pos, lots);
+    } else {
+      pf.cash = toNum(pf.cash) + total;
+      pos.lots = c.lots - lots;
+      if (pos.lots <= 0) {
+        pf.positions = pf.positions.filter(p => p.id !== id);
+        if (pf.selectedPosId === id) pf.selectedPosId = pf.positions[0]?.id || null;
+      }
+    }
+    state.transactions.push({ id: 'tx_' + Date.now(), date: $('kvDate').value || todayISO(), portfolioId: pf.id,
+      type: side, ticker: pos.ticker, lots, price, total, pnl, note: note || (buy ? 'Alım' : 'Satış') });
+    closeModal();
+    if (!findPos(id) && detailId === id) kvCloseDetail();
+    saveState();
+    showToast(`${pos.ticker}: ${lots} lot ${buy ? 'alım' : 'satış'} işlendi.`, 'ok');
+  };
+
+  renderPortfolioTable();
 })();
 </script>
 </body>
